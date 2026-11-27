@@ -68,14 +68,22 @@
       const error = new Error('无法连接云端，本机记录仍会保留。'); error.offline = true; throw error;
     } finally { clearTimeout(timer); }
   }
-  async function refresh() {
+  async function refresh(force = false) {
     if (!session) throw new Error('请先登录。');
-    if (session.expires_at > Date.now() / 1000 + 60) return session.access_token;
+    const saved = readJSON(SESSION_KEY);
+    if (saved && saved.user && saved.user.id === session.user.id && saved.refresh_token && saved.access_token && saved.refresh_token !== session.refresh_token) {
+      session = saved;
+      if (force) return session.access_token;
+    }
+    if (!force && session.expires_at > Date.now() / 1000 + 60) return session.access_token;
     if (!refreshPromise) refreshPromise = (async () => {
       const oldRefresh = session.refresh_token;
       const accountId = session.user.id;
       try {
         const result = await request('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: JSON.stringify({ refresh_token: oldRefresh }) });
+        const latest = readJSON(SESSION_KEY);
+        if (!session || !latest || !latest.user || latest.user.id !== accountId) throw new Error('登录状态已改变，请重试。');
+        if (latest.refresh_token && latest.refresh_token !== oldRefresh && latest.access_token) { session = latest; return session.access_token; }
         storeSession(result); return session.access_token;
       } catch (error) {
         const latest = readJSON(SESSION_KEY);
@@ -89,7 +97,13 @@
   }
   async function authRequest(path, options = {}) {
     const token = await refresh();
-    return request(path, { ...options, headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` } });
+    try {
+      return await request(path, { ...options, headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` } });
+    } catch (error) {
+      if (!error || error.status !== 401) throw error;
+      const renewed = await refresh(true);
+      return request(path, { ...options, headers: { ...(options.headers || {}), Authorization: `Bearer ${renewed}` } });
+    }
   }
   function isHostedWeb() { return Boolean(window.location && window.location.pathname.startsWith('/functions/v1/morrow-web')); }
   function useRemoteReview() {
@@ -333,7 +347,7 @@
       }
     }
     const token = session && session.access_token;
-    if (token) request('/auth/v1/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+    if (token) request('/auth/v1/logout?scope=local', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
     forgetSession(); state.phase = 'signed_out'; state.email = ''; setStatus('local');
     const previous = localSnapshot; localSnapshot = null; return previous;
   }

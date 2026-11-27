@@ -62,7 +62,7 @@
       return { label: '已同步', cls: 'saved', title: '已同步到云端。' };
     }
     if (M.storage.mode === 'local') {
-      const host = window.location.hostname;
+      const host = window.location && window.location.hostname;
       const localHost = !host || host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
       return { label: '本地', cls: 'local', title: localHost ? '浏览器本地模式；双击“启动 MORROW.bat”启用文件存档' : '当前仅保存在本设备；点击设置并登录以使用云端同步' };
     }
