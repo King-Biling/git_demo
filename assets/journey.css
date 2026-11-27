@@ -314,6 +314,15 @@ button.journey-step:hover { border-color: var(--journey-color); transform: trans
   .task-notes { min-height: 64px; }
   .modal-body { min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
   .field.wide input { min-width: 0; min-height: 44px; }
+  .settings-modal, .settings-modal .modal-head, .settings-modal .modal-body,
+  .settings-modal .settings-section, .cloud-settings, .cloud-settings > * { min-width: 0; max-width: 100%; }
+  .settings-modal .modal-head > div { min-width: 0; overflow-wrap: anywhere; }
+  .settings-modal .settings-head h3 { white-space: normal; }
+  .cloud-settings { grid-template-columns: minmax(0, 1fr); }
+  .cloud-settings .field.wide { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 6px; }
+  .cloud-settings .field.wide input { width: 100%; max-width: none; padding: 10px 12px; border: 1px solid var(--line-strong); background: var(--paper-2); }
+  .cloud-settings .data-actions { min-width: 0; }
+  .cloud-settings .data-actions .btn { flex: 1 1 120px; min-width: 0; }
   .review-tabs a { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .review-date-picker input { min-height: 44px; min-width: 0; max-width: 100%; }
   .review-trend, .review-days, .review-conversation { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
