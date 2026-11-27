@@ -1,50 +1,25 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="paper">
 <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Ëæ±ãĞ´µã ¡ª Ê¾ÀıÒ³</title>
-    <style>
-        :root{--bg:#f7f9fc;--card:#fff;--accent:#3b82f6}
-        html,body{height:100%;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial}
-        body{display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,var(--bg),#e9f0ff);padding:24px}
-        .card{background:var(--card);padding:20px;border-radius:12px;box-shadow:0 6px 20px rgba(20,30,60,.08);max-width:720px;width:100%}
-        h1{margin:0 0 8px;color:#0f172a;font-size:20px}
-        p{margin:0 0 12px;color:#334155}
-        ul{margin:8px 0 16px 20px;color:#334155}
-        button{background:var(--accent);color:#fff;border:0;padding:10px 14px;border-radius:8px;cursor:pointer}
-        .note{margin-top:12px;font-size:13px;color:#64748b}
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3eee4">
+  <meta name="description" content="MORROW Â· æ˜æ—¥ï¼šæŠŠæ˜å¤©å†™æˆä¸€å¼ æ—¥ç­¾ã€‚æœ¬åœ°ä¼˜å…ˆçš„æ—¥è®¡åˆ’ä¸æ—¶é—´å­˜æ¡£ã€‚">
+  <title>MORROW Â· æ˜æ—¥</title>
+  <link rel="icon" href="assets/morrow.ico" sizes="any">
+  <link rel="stylesheet" href="assets/styles.css">
+  <link rel="stylesheet" href="assets/journey.css">
 </head>
 <body>
-    <main class="card" role="main">
-        <h1>Ëæ±ãĞ´µã</h1>
-        <p>ÕâÊÇÒ»¸ö¼òµ¥µÄÊ¾ÀıÒ³Ãæ£¬Õ¹Ê¾Ò»Ğ©ËæÒâµÄÄÚÈİÓëĞ¡½»»¥¡£</p>
-
-        <ul>
-            <li>Ò»¾ä»°£ºÈÈ°®ÍøÇò£¬ÈÈ°®Éú»î¡£</li>
-            <li>Ğ¡ÌáÊ¾£º±£´æ³£ÓÃÆ¬¶Î£¬ÌáÉıĞ§ÂÊ¡£</li>
-            <li>Ëæ»úÏë·¨£ºÃ÷Ìì³¢ÊÔÑ§Ò»¸öĞÂ¿â¡£</li>
-        </ul>
-
-        <div>
-            <button id="randBtn">µãÎÒÏÔÊ¾Ò»¾äËæ»ú»°</button>
-            <div id="output" class="note">µÈ´ıµã»÷¡­</div>
-        </div>
-    </main>
-
-    <script>
-        const phrases = [
-            "´úÂëÒ²ÊÇÒ»ÖÖÓïÑÔ£¬Ğ´³öËüµÄÓÅÑÅ¡£",
-            "±ğÍüÁËÊÊÊ±ĞİÏ¢£¬Ğ§ÂÊ¸ü¸ß¡£",
-            "Ğ¡²½¿ìÅÜ£¬³ÖĞøµü´úÊ¤¹ıÍêÃÀÒ»´Îµ½Î»¡£",
-            "¶à¶ÁÎÄµµ£¬ÉÙ²ÂÊµÏÖ¡£",
-            "°Ñ¸´ÔÓÎÊÌâ²ğ³ÉĞ¡ÎÊÌâÀ´½â¾ö¡£"
-        ];
-        document.getElementById('randBtn').addEventListener('click', () => {
-            const idx = Math.floor(Math.random() * phrases.length);
-            document.getElementById('output').textContent = phrases[idx];
-        });
-    </script>
+  <div id="app"></div>
+  <div id="overlay-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+  <script src="assets/js/core.js"></script>
+  <script src="assets/js/views.js"></script>
+  <script src="assets/js/cloud.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script src="assets/js/cloud-ui.js"></script>
+  <script src="assets/js/review-ai.js"></script>
+  <script src="assets/js/review-auto.js"></script>
 </body>
 </html>
