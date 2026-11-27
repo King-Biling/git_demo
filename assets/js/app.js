@@ -230,12 +230,13 @@
   }
 
   function updateSaveUI() {
-    const el = $('[data-role="save-indicator"]');
-    if (!el) return;
     const info = M.views._helpers.saveInfo();
-    el.className = `save-indicator ${info.cls}`;
-    el.setAttribute('title', info.title);
-    el.innerHTML = `<i></i><span>${info.label}</span>`;
+    $$('[data-role="save-indicator"]').forEach((el) => {
+      el.className = `save-indicator ${info.cls}`;
+      el.setAttribute('title', info.title);
+      el.setAttribute('aria-label', info.title);
+      el.innerHTML = `<i></i><span>${info.label}</span>`;
+    });
   }
 
   function updateSealAvailability() {
@@ -454,6 +455,22 @@
     saveSoon();
     render({ scrollTop: false });
     showToast('已删除。', { undo: { type: 'delete-task', date, task, index } });
+  }
+
+  function moveTask(date, id, direction) {
+    const day = getDay(date);
+    if (!day) return;
+    const from = day.tasks.findIndex((task) => task.id === id && task.main === null);
+    if (from < 0) return;
+    let to = from + direction;
+    while (to >= 0 && to < day.tasks.length && day.tasks[to].main !== null) to += direction;
+    if (to < 0 || to >= day.tasks.length) return;
+    [day.tasks[from], day.tasks[to]] = [day.tasks[to], day.tasks[from]];
+    day.tasks.forEach((task, index) => (task.order = index));
+    M.touchDay(day);
+    markDirty(date);
+    saveSoon();
+    render({ scrollTop: false });
   }
 
   function setMain(date, id) {
@@ -1556,6 +1573,10 @@
       case 'delete-task':
         deleteTask(date, id);
         break;
+      case 'move-task-up':
+      case 'move-task-down':
+        moveTask(date, id, action === 'move-task-up' ? -1 : 1);
+        break;
       case 'set-main':
         setMain(date, id);
         break;
@@ -1845,7 +1866,9 @@
       /* ignore */
     }
     window.setTimeout(() => {
-      showToast('现在是浏览器本地模式。双击“启动 MORROW.bat”即可启用文件存档。');
+      const host = window.location.hostname;
+      const localHost = !host || host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+      showToast(localHost ? '现在是浏览器本地模式。双击“启动 MORROW.bat”即可启用文件存档。' : '在设置中的“多设备同步”登录，即可查看你的云端记录。');
     }, 1600);
   }
 

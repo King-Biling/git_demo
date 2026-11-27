@@ -17,6 +17,8 @@
     check: '<path d="m5 12.5 4.2 4.2L19 6.5"/>',
     chevronLeft: '<path d="m15 5-7 7 7 7"/>',
     chevronRight: '<path d="m9 5 7 7-7 7"/>',
+    chevronUp: '<path d="m5 15 7-7 7 7"/>',
+    chevronDown: '<path d="m5 9 7 7 7-7"/>',
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
     play: '<path d="M8 5.5v13l11-6.5Z" fill="currentColor" stroke="none"/>',
     pause: '<path d="M8 5v14M16 5v14"/>',
@@ -118,6 +120,7 @@
         <header class="mobile-top no-print">
           <a class="mobile-brand" href="#/today"><span class="brand-letter">M</span><span>MORROW</span></a>
           <div class="mobile-tools">
+            <button type="button" class="save-indicator ${info.cls}" data-role="save-indicator" data-action="open-settings" title="${a(info.title)}" aria-label="${a(info.title)}"><i></i><span>${info.label}</span></button>
             <button class="icon-btn" data-action="toggle-theme" aria-label="切换主题">${icon(themeIcon)}</button>
             <button class="icon-btn" data-action="open-settings" aria-label="设置">${icon('settings')}</button>
           </div>
@@ -215,6 +218,8 @@
   function taskRow(task, day, options = {}) {
     const d = M.domain(task.domain);
     const notesOpen = M.state.ui.openNotes.has(task.id) || Boolean(task.notes);
+    const movable = day.tasks.filter((item) => item.main === null);
+    const position = movable.findIndex((item) => item.id === task.id);
     return `<div class="task-row ${task.done ? 'is-done' : ''}" data-task-id="${task.id}" data-date="${day.date}" style="--d:${d.color};--dn:${d.night}">
       <span class="drag-handle" draggable="true" title="拖动排序">${icon('grip')}</span>
       <button class="check ${task.done ? 'checked' : ''}" data-action="toggle-task" data-id="${task.id}" data-date="${day.date}" aria-label="${task.done ? '取消完成' : '完成'}">${icon('check')}</button>
@@ -222,9 +227,9 @@
         <div class="task-line">
           <input class="task-title" data-field="title" data-focus-key="title-${task.id}" value="${a(task.title)}" placeholder="一件小事" autocomplete="off" aria-label="任务标题">
           <div class="task-tools">
-            <button class="quiet-btn ${task.notes ? 'has-note' : ''}" data-action="toggle-note" data-id="${task.id}" title="备注">${icon('note')}</button>
-            <button class="quiet-btn" data-action="set-main" data-id="${task.id}" data-date="${day.date}" title="设为明日主线">${icon('star')}</button>
-            <button class="quiet-btn danger" data-action="delete-task" data-id="${task.id}" data-date="${day.date}" title="删除">${icon('trash')}</button>
+            <button class="quiet-btn ${task.notes ? 'has-note' : ''}" data-action="toggle-note" data-id="${task.id}" title="备注" aria-label="编辑备注">${icon('note')}</button>
+            <button class="quiet-btn" data-action="set-main" data-id="${task.id}" data-date="${day.date}" title="设为明日主线" aria-label="设为明日主线">${icon('star')}</button>
+            <button class="quiet-btn danger" data-action="delete-task" data-id="${task.id}" data-date="${day.date}" title="删除" aria-label="删除任务">${icon('trash')}</button>
           </div>
         </div>
         <div class="task-meta">
@@ -234,6 +239,10 @@
           <span class="meta-sep"></span>
           <label class="mini-field time-field"><input type="time" data-field="start" value="${a(task.start || '')}" aria-label="开始时间"><span>${task.start ? '' : '时间'}</span></label>
           ${options.hideFocus ? '' : `<button class="inline-action" data-action="start-focus" data-id="${task.id}" data-date="${day.date}">${icon('play')}专注</button>`}
+          <span class="task-reorder" aria-label="调整任务顺序">
+            <button type="button" class="quiet-btn" data-action="move-task-up" data-id="${task.id}" data-date="${day.date}" aria-label="上移任务" ${position <= 0 ? 'disabled' : ''}>${icon('chevronUp')}</button>
+            <button type="button" class="quiet-btn" data-action="move-task-down" data-id="${task.id}" data-date="${day.date}" aria-label="下移任务" ${position < 0 || position >= movable.length - 1 ? 'disabled' : ''}>${icon('chevronDown')}</button>
+          </span>
         </div>
         ${notesOpen ? `<textarea class="task-notes" data-field="notes" data-focus-key="notes-${task.id}" rows="1" placeholder="补充一点细节…">${h(task.notes)}</textarea>` : ''}
       </div>
