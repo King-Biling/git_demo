@@ -41,7 +41,11 @@
     corner: '<path d="M9 18 15 12 9 6"/>',
     copy: '<rect x="8" y="8" width="12" height="13" rx="1"/><path d="M16 8V3H4v13h4"/>',
     minus: '<path d="M5 12h14"/>',
-    refresh: '<path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/>'
+    refresh: '<path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/>',
+    eye: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.6"/>',
+    eyeOff: '<path d="m3 3 18 18"/><path d="M10.6 6.2A10.7 10.7 0 0 1 12 6c6 0 9.5 6 9.5 6a16 16 0 0 1-3.1 3.7M6.3 6.8C3.9 8.4 2.5 12 2.5 12s3.5 6 9.5 6c1.4 0 2.7-.3 3.8-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 4l3 3M14 6l2 2"/>',
+    external: '<path d="M14 4h6v6M20 4l-9 9M19 14v5H5V5h5"/>'
   };
 
   function icon(name, cls = '') {
@@ -1051,21 +1055,27 @@
     ].join('\n');
     const aiContext = aiContextFull.length > 23970 ? `${aiContextFull.slice(0, 23970)}\n（内容过长，后续部分未列入。）` : aiContextFull;
     const autoEligible = !future && Boolean(stats.total || stats.daysRecorded || Object.values(reflection).some((value) => typeof value === 'string' && value.trim()));
+    const ai = M.aiConfig ? M.aiConfig.current() : null;
+    const demo = Boolean(M.state.demo);
+    const aiReady = Boolean(ai);
+    const aiUsable = aiReady && !demo;
+    const aiName = ai ? ai.providerName : '你自己的 AI';
+    const aiLabel = ai ? `${ai.providerName} · ${ai.model}` : '尚未配置';
     const analysisPanel = `<section class="review-panel" aria-labelledby="review-insight-title"><div class="section-head"><h2 id="review-insight-title">为你主动回顾</h2><span class="section-note">统计与记录一起分析</span></div>
-      <div class="review-auto" data-auto-review data-review-type="${a(type)}" data-review-start="${a(range.start)}" data-auto-eligible="${autoEligible}">
-        <div class="review-auto-heading"><strong>${labels[type]}回顾 · 个人观察</strong><button type="button" class="text-btn" data-auto-toggle>暂停自动分析</button></div>
-        <p class="review-auto-disclosure">进入回顾后会自动将所选周期的参考记录发给 DeepSeek，可能产生费用；同一周期自动更新至少间隔 5 分钟。结果只保留在当前页面会话中。</p>
-        <div class="review-auto-output" data-auto-output aria-live="polite">${autoEligible ? '正在准备分析…' : '有记录后，我会在这里主动帮你回顾。'}</div>
-        <div class="review-auto-actions"><button type="button" class="text-btn" data-auto-refresh>重新分析</button><button type="button" class="text-btn" data-auto-preview>查看参考记录</button><span data-auto-status></span></div>
+      <div class="review-auto" data-auto-review data-review-type="${a(type)}" data-review-start="${a(range.start)}" data-auto-eligible="${autoEligible && !demo}">
+        <div class="review-auto-heading"><strong>${labels[type]}回顾 · 个人观察</strong>${aiUsable ? '<button type="button" class="text-btn" data-auto-toggle>暂停自动分析</button>' : ''}</div>
+        <p class="review-auto-disclosure">${demo ? '示例模式只预览界面，不会把记录发送给任何 AI。' : aiReady ? `进入回顾后会自动将所选周期的参考记录发给 ${h(aiName)}，可能产生费用；同一周期自动更新至少间隔 5 分钟。结果只保留在当前页面会话中。` : '先填入你自己的 API Key，启用后会结合所选周期的记录主动回顾。'}</p>
+        <div class="review-auto-output" data-auto-output aria-live="polite">${demo ? '示例模式不会发起 AI 请求。' : !aiReady ? '还没有连接 AI。配置后，这里会自动出现一段个人观察。' : autoEligible ? '正在准备分析…' : '有记录后，我会在这里主动帮你回顾。'}</div>
+        <div class="review-auto-actions">${aiUsable ? '<button type="button" class="text-btn" data-auto-refresh>重新分析</button><button type="button" class="text-btn" data-auto-preview>查看参考记录</button><span data-auto-status></span>' : `<button type="button" class="text-btn" data-auto-preview>查看参考记录</button>${!aiReady && !demo ? '<button type="button" class="text-btn" data-action="open-settings">去设置 AI</button>' : ''}`}</div>
       </div>
       <details class="review-local-insights"><summary>查看统计观察</summary><div class="review-insight-list">${insights}</div></details>
       <details class="review-ai"><summary>和我聊聊这段时间</summary>
-        <p>想聊聊最近的节奏、卡住的事情，或者下一步怎么安排？我会结合你选择的记录陪你一起梳理。发送后，记录和对话会交给 DeepSeek 处理，可能产生费用。</p>
+        <p>${demo ? '示例模式不会发送对话；退出示例后，就能用你自己的 AI 聊这段时间。' : aiReady ? `想聊聊最近的节奏、卡住的事情，或者下一步怎么安排？我会结合你选择的记录陪你一起梳理。发送后，记录和对话会交给 ${h(aiName)} 处理，可能产生费用。` : '先填入你自己的 API Key，就能和回顾伙伴聊聊最近的节奏、卡住的事情，或者下一步怎么安排。'}</p>
         <details class="review-ai-context"><summary>查看这次对话会参考的记录</summary><p>你可以先编辑记录；对话暂时只保留在当前页面。</p><textarea data-ai-context aria-label="对话参考的记录">${h(aiContext)}</textarea><button type="button" class="text-btn review-context-refresh" data-ai-refresh>恢复最新记录</button></details>
         <div class="review-conversation" data-ai-thread aria-live="polite"><div class="review-message is-assistant"><span>回顾伙伴</span><p>我在。你想先聊聊什么？也可以直接让我帮你看看这段时间。</p></div></div>
-        <div class="review-chat-compose"><textarea data-ai-question rows="2" maxlength="2000" aria-label="想聊的话" placeholder="例如：最近哪些安排值得调整？"></textarea><button class="btn primary small" type="button" data-ai-generate>发送</button></div>
+        <div class="review-chat-compose"><textarea data-ai-question rows="2" maxlength="2000" aria-label="想聊的话" placeholder="例如：最近哪些安排值得调整？"></textarea><button class="btn primary small" type="button" data-ai-generate ${demo ? 'disabled' : ''}>发送</button></div>
         <div class="review-ai-status" data-ai-result role="status" aria-live="polite"></div>
-        <details class="review-ai-context"><summary>对话设置</summary><label class="review-model">回应方式 <select data-ai-model><option value="deepseek-flash">快速</option><option value="deepseek-v4-pro">深入</option></select></label></details>
+        <details class="review-ai-context"><summary>对话设置</summary><div class="review-model-row"><span>当前模型</span><strong>${h(aiLabel)}</strong><button type="button" class="text-btn" data-action="open-settings">${aiReady ? '更改' : '去设置'}</button></div><input type="hidden" data-ai-model value="${a(ai ? ai.model : '')}"></details>
       </details></section>`;
     let trend = '';
     if (type !== 'day') {
@@ -1141,6 +1151,72 @@
     </div>`;
   }
 
+  function aiSettingsSection() {
+    const ai = M.aiConfig;
+    if (!ai) return '';
+    ai.syncScope();
+    const state = ai.state;
+    const selected = ai.provider(state.selected || state.provider);
+    const family = selected.family || selected.id;
+    const regions = ai.regions(selected);
+    const saved = state.configured;
+    const sameProvider = saved && state.provider === selected.id;
+    const draftDiff = saved && (!sameProvider || (state.selectedModel && state.selectedModel !== state.model));
+    const modelValue = state.selectedModel || (sameProvider ? state.model : selected.defaultModel);
+    const keyPlaceholder = sameProvider ? `已保存 ${state.keyHint} · 留空不修改` : '粘贴 API Key';
+    const mode = ai.isCloud() ? '云端账号' : '这台电脑';
+    const demo = M.state.demo;
+    const loading = state.loading && !state.loaded;
+    const messageClass = state.error || state.testState === 'error' ? 'is-error' : state.testState === 'ok' ? 'is-ok' : '';
+    const message = state.error || state.testMessage || state.message || '';
+    const statusTitle = loading ? '正在读取配置' : draftDiff ? `正在设置 ${h(selected.name)}` : saved ? `${h(state.providerName)} 已配置` : '尚未连接 AI';
+    const statusDetail = loading ? '请稍候' : draftDiff ? `保存后从 ${h(state.providerName)} 切换过来` : saved ? `${ai.provider(state.provider).region ? h(ai.provider(state.provider).region) + ' · ' : ''}${h(state.model)} · ${h(state.keyHint)}` : `选择 ${h(selected.name)}，填入 Key 即可开始`;
+    const statusClass = loading ? '' : saved && !draftDiff ? 'is-on' : draftDiff ? 'is-draft' : '';
+    return `<section class="settings-section ai-settings-section">
+      <div class="settings-head"><h3>AI 回顾伙伴</h3><p>使用你自己的 API Key 驱动自动回顾和对话；填一次就会记住。</p></div>
+      <div class="ai-config" style="--ai:${selected.color};--ai-night:${selected.night || selected.color};--ai-soft:${selected.soft}">
+        <div class="ai-status-line ${statusClass}">
+          <span class="ai-status-dot"></span>
+          <strong>${statusTitle}</strong>
+          <span class="ai-status-detail">${statusDetail}</span>
+          <span class="ai-status-mode">${demo ? '示例' : mode}</span>
+        </div>
+
+        <div class="ai-provider-tabs" role="group" aria-label="选择大模型服务商">
+          ${ai.providers.map((provider) => `<button type="button" class="ai-provider-tab ${provider.id === family ? 'is-selected' : ''}" data-action="ai-provider" data-provider="${a(ai.provider(state.provider).family === provider.id ? state.provider : provider.id)}" aria-pressed="${provider.id === family}" style="--ai:${provider.color};--ai-night:${provider.night || provider.color}">
+            <span class="ai-provider-mark">${h(provider.mark)}</span><span>${h(provider.name)}</span>
+          </button>`).join('')}
+        </div>
+
+        ${regions.length ? `<label class="ai-region">密钥所属地区 <select data-ai-region aria-label="密钥所属地区">${regions.map((item) => `<option value="${a(item.id)}" ${selected.id === item.id ? 'selected' : ''}>${h(item.region)}</option>`).join('')}</select></label>` : ''}
+        <div class="ai-fields">
+          <label class="ai-field ai-field-key">
+            <span>API Key <a class="ai-key-link" href="${a(selected.consoleUrl)}" target="_blank" rel="noopener noreferrer">获取 Key ${icon('external')}</a></span>
+            <div class="ai-secret">
+              <input type="password" data-ai-key placeholder="${a(keyPlaceholder)}" autocomplete="new-password" spellcheck="false" aria-label="${a(selected.name)} API Key">
+              <button type="button" class="ai-eye" data-action="ai-toggle-key" aria-label="显示或隐藏 API Key">${icon('eye')}</button>
+            </div>
+          </label>
+          <label class="ai-field">
+            <span>模型 / 接入点 ID</span>
+            <input type="text" data-ai-model-input value="${a(modelValue)}" placeholder="${a(selected.defaultModel)}" autocomplete="off" spellcheck="false" aria-label="模型或接入点 ID">
+          </label>
+        </div>
+        <p class="ai-hint">${h(selected.note)}</p>
+
+        <div class="ai-footer">
+          <div class="ai-actions">
+            <button type="button" class="btn primary small" data-action="ai-save" ${state.busy || demo || loading ? 'disabled' : ''}>${icon('check')}保存并启用</button>
+            <button type="button" class="btn ghost small" data-action="ai-test" ${state.busy || demo || loading ? 'disabled' : ''}>${icon('sparkle')}测试连接</button>
+          </div>
+          ${saved && !demo ? `<button type="button" class="text-btn ai-remove" data-action="ai-clear">移除配置</button>` : ''}
+        </div>
+        ${message ? `<p class="ai-message ${messageClass}" data-ai-message role="status">${h(message)}</p>` : `<p class="ai-message" data-ai-message role="status"></p>`}
+        <p class="ai-privacy">${demo ? '示例模式只预览界面，不会保存 API Key。' : `Key 会加密保存在${mode}，不写入手帐，也不会出现在 JSON 导出中。`}</p>
+      </div>
+    </section>`;
+  }
+
   function settingsModal() {
     const s = M.state;
     const data = s.data;
@@ -1170,13 +1246,14 @@
         <div class="data-actions"><button type="button" class="btn primary small" data-cloud-action="upload">上传本机记录</button><button type="button" class="btn ghost small" data-cloud-action="empty">从空白开始</button><button type="button" class="btn ghost small" data-cloud-action="logout">退出</button></div>`
         : cloud.phase === 'active' ? `<p class="cloud-note">${h(cloud.email)} · ${cloud.status === 'synced' ? '已同步' : cloud.status === 'conflict' ? '存在同步冲突，本机和云端版本均已保留' : cloud.status === 'offline' ? '离线：正在使用本机副本' : cloud.status === 'remote_changed' ? '其他设备有更新，等待当前编辑结束' : '本机有记录等待同步'}</p>
         ${cloud.error ? `<p class="cloud-warning">${h(cloud.error)}</p>` : ''}
-        ${!M.cloud.useRemoteReview() ? `<p class="cloud-note">如需让其他设备使用回顾伙伴，可将这台电脑的连接信息加密保存在你的云项目中，仅供当前账号使用。</p><button type="button" class="btn ghost small" data-cloud-action="enable-ai">让其他设备也能对话</button>` : ''}
+        ${M.cloud.hasLocalServer() ? `<p class="cloud-note">登录后，把本机的 AI 配置加密同步到你的云端账号，手机和平板也能继续使用同一个回顾伙伴。</p><button type="button" class="btn ghost small" data-cloud-action="enable-ai">同步 AI 配置到云端</button>` : ''}
         <div class="data-actions"><button type="button" class="btn ghost small" data-cloud-action="sync">立即同步</button>${cloud.status === 'conflict' ? `<button type="button" class="btn primary small" data-cloud-action="merge">合并不冲突的修改</button><button type="button" class="btn ghost small" data-cloud-action="use-remote">使用云端并保留本机副本</button>` : ''}<button type="button" class="btn ghost small" data-cloud-action="logout">退出账号</button>${['conflict', 'pending', 'offline_pending', 'error'].includes(cloud.status) ? `<button type="button" class="btn ghost small" data-cloud-action="logout-preserve">退出并保留本机副本</button>` : ''}</div>`
         : `<p class="cloud-note">${h(cloud.email)} · 尚未连接记录</p><div class="data-actions"><button type="button" class="btn ghost small" data-cloud-action="connect">重试连接</button><button type="button" class="btn ghost small" data-cloud-action="logout">退出</button></div>`}
       ${recoveryCount ? `<p class="cloud-warning">本设备有 ${recoveryCount} 份尚待确认的恢复副本。</p><div class="data-actions">${Array.from({ length: recoveryCount }, (_, index) => `<button type="button" class="btn ghost small" data-cloud-action="download-recovery" data-recovery-index="${index}">下载副本 ${index + 1}</button>`).join('')}</div>` : ''}
       <p class="cloud-message" data-cloud-message role="status" aria-live="polite">${cloud && cloud.phase !== 'active' && cloud.error ? h(cloud.error) : ''}</p>
     </section>`;
     const body = `<div class="settings-sections">
+      ${aiSettingsSection()}
       ${cloudSection}
       <section class="settings-section">
         <div class="settings-head"><h3>称呼</h3><p>只用于页面上的问候，可以不填。</p></div>

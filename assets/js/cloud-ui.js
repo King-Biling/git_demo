@@ -16,6 +16,7 @@
     const result = await M.cloud.open(M.state.data);
     if (result.data) {
       M.enterCloud(result.data);
+      if (M.aiConfig) M.aiConfig.load(true).then(() => { if (M.state.ui.modal === 'settings') M.renderOverlay(); });
       if (result.pending && M.cloud.state.status !== 'conflict') M.cloud.sync();
     } else M.renderOverlay();
   }
@@ -43,6 +44,7 @@
         const data = action === 'upload' ? M.state.data : M.newData();
         const result = await M.cloud.initialize(data);
         M.enterCloud(result.data);
+        if (M.aiConfig) M.aiConfig.load(true).then(() => { if (M.state.ui.modal === 'settings') M.renderOverlay(); });
       } else if (action === 'sync') {
         await ensureCurrentSaved();
         const result = await M.cloud.sync();
@@ -50,7 +52,7 @@
         if (result.conflict) M.showToast('发现不同设备的修改，本机与云端均已保留。');
       } else if (action === 'enable-ai') {
         await M.cloud.configureMobileAI();
-        if (message) message.textContent = '已设置完成，其他设备登录同一账号后即可使用回顾伙伴。';
+        if (message) message.textContent = '已把本机 AI 配置同步到云端；其他设备登录同一账号后即可使用回顾伙伴。';
       } else if (action === 'merge') {
         await ensureCurrentSaved();
         const result = await M.cloud.prepareMerge(M.state.data);
@@ -86,10 +88,12 @@
           const snapshot = M.cloud.logout(action === 'logout-preserve' ? { preserve: true, data: M.state.data } : {});
           if (hosted) { await M.cloud.clearHostedSession(); window.location.reload(); return; }
           M.leaveCloud(snapshot, previousMode);
+          if (M.aiConfig) M.aiConfig.load(true).then(() => { if (M.state.ui.modal === 'settings') M.renderOverlay(); });
         } else {
           const hosted = M.cloud.isHostedWeb();
           M.cloud.logout();
           if (hosted) { await M.cloud.clearHostedSession(); window.location.reload(); return; }
+          if (M.aiConfig) M.aiConfig.load(true).then(() => { if (M.state.ui.modal === 'settings') M.renderOverlay(); });
           M.renderOverlay();
         }
       }

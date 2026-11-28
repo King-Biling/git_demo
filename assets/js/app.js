@@ -771,6 +771,62 @@
     S.ui.palette = false;
     S.ui.confirm = null;
     renderOverlay();
+    if (M.aiConfig) {
+      M.aiConfig.load(true).then(() => {
+        const active = document.activeElement;
+        const typingAI = active && typeof active.matches === 'function' && active.matches('[data-ai-key], [data-ai-model-input]');
+        if (S.ui.modal === 'settings' && !S.ui.confirm && !typingAI) renderOverlay();
+      });
+    }
+  }
+
+  function renderAIForm(scope, form, keepDraft) {
+    if (S.ui.modal !== 'settings' || scope !== M.aiConfig.syncScope() || form.provider !== M.aiConfig.state.selected) return;
+    renderOverlay();
+    if (keepDraft) {
+      const input = $('[data-ai-key]');
+      const model = $('[data-ai-model-input]');
+      if (input) input.value = form.key;
+      if (model) model.value = form.model;
+    }
+  }
+
+  async function saveAIConfig() {
+    if (!M.aiConfig || M.aiConfig.state.busy) return;
+    const scope = M.aiConfig.syncScope();
+    const form = M.aiConfig.readForm();
+    try {
+      await M.aiConfig.save(form);
+      if (scope === M.aiConfig.syncScope()) showToast(M.aiConfig.state.message || 'AI 配置已保存并启用。');
+      renderAIForm(scope, form, false);
+    } catch (error) {
+      if (scope === M.aiConfig.syncScope()) showToast(error.message || 'AI 配置保存失败。');
+      renderAIForm(scope, form, true);
+    }
+  }
+
+  async function testAIConfig() {
+    if (!M.aiConfig || M.aiConfig.state.busy) return;
+    const scope = M.aiConfig.syncScope();
+    const form = M.aiConfig.readForm();
+    try {
+      const message = await M.aiConfig.test(form);
+      if (scope === M.aiConfig.syncScope()) showToast(message || '连接成功。');
+    } catch { /* The status line displays the error. */ }
+    renderAIForm(scope, form, true);
+  }
+
+  async function clearAIConfig() {
+    if (!M.aiConfig) return;
+    S.ui.confirm = null;
+    renderOverlay();
+    try {
+      await M.aiConfig.clear();
+      showToast('AI 配置已移除。');
+    } catch (error) {
+      showToast(error.message || '移除 AI 配置失败。');
+    }
+    renderOverlay();
   }
 
   function openShortcuts() {
@@ -927,6 +983,10 @@
     if (c.type === 'seal') {
       S.ui.confirm = null;
       sealDay(c.date, true);
+      return;
+    }
+    if (c.type === 'ai-clear') {
+      clearAIConfig();
       return;
     }
     if (c.type === 'import') {
@@ -1161,6 +1221,16 @@
       day.note = target.value;
       M.touchDay(day);
       markDirty(date);
+      return;
+    }
+    if (target.matches('[data-ai-region]') && M.aiConfig) {
+      M.aiConfig.choose(target.value);
+      renderOverlay();
+      $('[data-ai-region]')?.focus();
+      return;
+    }
+    if (target.matches('[data-ai-model-input]')) {
+      if (M.aiConfig) M.aiConfig.state.selectedModel = target.value;
       return;
     }
     if (target.matches('[data-setting="name"]')) {
@@ -1658,6 +1728,40 @@
       case 'set-theme':
         setTheme(actionEl.dataset.theme);
         break;
+      case 'ai-provider':
+        if (M.aiConfig && actionEl.dataset.provider) {
+          M.aiConfig.choose(actionEl.dataset.provider);
+          renderOverlay();
+        }
+        break;
+      case 'ai-toggle-key': {
+        const input = $('[data-ai-key]');
+        if (!input) break;
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        actionEl.innerHTML = M.views._helpers.icon(show ? 'eyeOff' : 'eye');
+        actionEl.setAttribute('aria-label', show ? '隐藏 API Key' : '显示 API Key');
+        input.focus();
+        break;
+      }
+      case 'ai-save':
+        saveAIConfig();
+        break;
+      case 'ai-test':
+        testAIConfig();
+        break;
+      case 'ai-clear':
+        S.ui.confirm = {
+          type: 'ai-clear',
+          kicker: 'AI · 移除配置',
+          title: '要移除 AI 连接吗？',
+          message: '移除后，回顾页的自动分析和对话会停止，直到你重新填写 API Key。已经写下的回顾记录不会受影响。',
+          confirmLabel: '移除配置',
+          cancelLabel: '保留',
+          tone: 'danger'
+        };
+        renderOverlay();
+        break;
       case 'open-settings':
         openSettings();
         break;
@@ -1932,6 +2036,12 @@
     startClock();
     startFocusTimer();
     document.body.classList.add('booted');
+    if (M.aiConfig) {
+      M.aiConfig.load().then(() => {
+        if (S.ui.modal === 'settings') renderOverlay();
+        else if (S.route.name === 'review') render({ scrollTop: false });
+      });
+    }
     if (importedLocal && loaded.serverUp) {
       S.dirty = new Set(Object.keys(S.data.days));
       saveSoon();
@@ -1967,7 +2077,20 @@
     const typing = active && typeof active.matches === 'function' && (active.matches('input, textarea, select') || active.isContentEditable);
     return M.storage.mode === 'cloud' && S.saveState === 'saved' && S.dirty.size === 0 && !savePromise && !typing && !S.ui.modal && !S.ui.confirm && !S.ui.palette && !S.ui.focus;
   };
-  M.onCloudStatus = updateSaveUI;
+  let lastAIScope = null;
+  M.onCloudStatus = function () {
+    updateSaveUI();
+    if (!M.aiConfig) return;
+    const scope = M.aiConfig.syncScope();
+    if (lastAIScope === scope) return;
+    lastAIScope = scope;
+    if (S.ui.modal === 'settings') {
+      renderOverlay();
+      M.aiConfig.load().then(() => {
+        if (S.ui.modal === 'settings' && scope === M.aiConfig.syncScope() && !document.activeElement?.matches('[data-ai-key], [data-ai-model-input]')) renderOverlay();
+      });
+    }
+  };
   M.renderOverlay = renderOverlay;
   M.commands = commands;
   M.render = render;

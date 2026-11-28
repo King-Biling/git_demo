@@ -3,6 +3,7 @@
   const M = window.M;
   const entries = new Map();
   const MIN_INTERVAL = 5 * 60 * 1000;
+  const isDemo = () => Boolean(M.state && M.state.demo);
   const PAUSE_KEY = 'morrow.reviewAutoPaused';
   let paused = false;
   let timer = null;
@@ -18,7 +19,9 @@
   function current() {
     const panel = document.querySelector('[data-auto-review]');
     const context = document.querySelector('[data-ai-context]');
-    return panel && context ? { panel, context, key: `${panel.dataset.reviewType}:${panel.dataset.reviewStart}` } : null;
+    const scope = M.aiConfig?.syncScope() || 'local';
+    const config = M.aiConfig?.current();
+    return panel && context ? { panel, context, key: JSON.stringify([scope, config?.provider, config?.model, panel.dataset.reviewType, panel.dataset.reviewStart]) } : null;
   }
   function setText(node, selector, text) {
     const target = node.querySelector(selector);
@@ -28,6 +31,11 @@
     const currentView = current();
     if (!currentView) return;
     const { panel, context, key } = currentView;
+    if (isDemo()) {
+      setText(panel, '[data-auto-output]', '示例模式不会发起 AI 请求。');
+      setText(panel, '[data-auto-status]', '');
+      return;
+    }
     const entry = entries.get(key);
     setText(panel, '[data-auto-toggle]', paused ? '开启自动分析' : '暂停自动分析');
     const button = panel.querySelector('[data-auto-refresh]');
@@ -62,6 +70,7 @@
   async function start(force) {
     clearTimeout(timer);
     timer = null;
+    if (isDemo()) { render(); return; }
     const currentView = current();
     if (!currentView || (!force && paused)) { render(); return; }
     const { panel, context, key } = currentView;
@@ -73,18 +82,29 @@
       render();
       return;
     }
-    if (!force && entry && entry.input === input) { render(); return; }
+    if (!force && entry?.text && entry.input === input && !entry.error) { render(); return; }
     const wait = entry ? MIN_INTERVAL - (Date.now() - entry.at) : 0;
     if (!force && wait > 0) { render(); schedule(wait); return; }
+    let ai = null;
+    if (M.aiConfig) {
+      ai = await M.aiConfig.ensure();
+      if (current()?.key !== key) { schedule(0); return; }
+      if (running || isDemo() || (!force && paused)) return;
+      if (!ai) {
+        entries.set(key, { input, at: Date.now(), error: M.aiConfig.state.error || '先在设置里填入你自己的 API Key，启用自动分析。', aiMissing: true });
+        render();
+        return;
+      }
+    }
     const controller = new AbortController();
     const sent = { key, controller, input, at: Date.now() };
     running = sent;
-    entries.set(key, { ...(entry || {}), input, at: sent.at, error: '' });
+    entries.set(key, { ...(entry || {}), input, at: sent.at, error: '', aiMissing: false });
     trimEntries();
     render();
     const timeout = setTimeout(() => controller.abort(), 90000);
     try {
-      const payload = { model: 'deepseek-flash', input, question: `${questions[panel.dataset.reviewType]}请控制在三条简短内容内，分别写清观察的依据、可以尝试的行动和必要的数据局限；不要把未记录当作零。`, history: [] };
+      const payload = { model: ai?.model, input, question: `${questions[panel.dataset.reviewType]}请控制在三条简短内容内，分别写清观察的依据、可以尝试的行动和必要的数据局限；不要把未记录当作零。`, history: [] };
       const response = M.cloud && M.cloud.useRemoteReview() ? await M.cloud.reviewRequest(payload, controller.signal) : await fetch('/api/review-ai', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
@@ -140,6 +160,7 @@
       if (!paused) schedule(30000);
     }
   });
+  window.addEventListener?.('online', () => { if (!paused && current()) schedule(500); });
   M.onReviewRendered = onRendered;
   if (M.state && M.state.route) onRendered(M.state.route);
 })();

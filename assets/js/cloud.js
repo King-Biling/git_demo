@@ -105,17 +105,24 @@
       return request(path, { ...options, headers: { ...(options.headers || {}), Authorization: `Bearer ${renewed}` } });
     }
   }
-  function isHostedWeb() { return Boolean(window.location && window.location.pathname.startsWith('/functions/v1/morrow-web')); }
-  function useRemoteReview() {
-    const host = window.location && window.location.hostname;
-    return Boolean(M.storage && M.storage.mode === 'cloud' && host && host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]');
+  function isHostedWeb() { return Boolean(window.location && window.location.pathname?.startsWith('/functions/v1/morrow-web')); }
+  function hasLocalServer() {
+    return M.storage?.mode === 'server' || (M.storage?.mode === 'cloud' && localMode === 'server');
   }
+  function useRemoteReview() {
+    if (session || M.storage?.mode === 'cloud') return true;
+    if (hasLocalServer()) return false;
+    if (window.document?.documentElement?.dataset.morrowHosting === 'cloud') return true;
+    const host = window.location?.hostname;
+    return Boolean(host && !['localhost', '127.0.0.1', '[::1]'].includes(host));
+  }
+  function accountId() { return session?.user.id || ''; }
   async function clearHostedSession() {
     if (!isHostedWeb()) return;
     try { await fetch(`${window.location.pathname}?clear_session=1`, { method: 'POST', credentials: 'same-origin', cache: 'no-store' }); } catch { /* local sign-out still completes */ }
   }
   async function configureMobileAI() {
-    if (!session || state.phase !== 'active' || useRemoteReview()) throw new Error('请在已配置回顾伙伴的电脑上登录账号后操作。');
+    if (!session || state.phase !== 'active' || !hasLocalServer()) throw new Error('请在已配置回顾伙伴的电脑上登录账号后操作。');
     const token = await refresh();
     let response;
     try { response = await fetch('/api/configure-cloud-ai', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ access_token: token }) }); }
@@ -124,14 +131,23 @@
     if (!response.ok || !result.ok) throw new Error(response.status === 404 ? '请重新启动 MORROW 后再试。' : result.error || '设置暂时未完成，请稍后重试。');
     return true;
   }
+  async function aiRequest(payload, signal) {
+    const owner = accountId();
+    const requestSignal = signal || AbortSignal.timeout(payload.action === 'test' ? 95000 : 30000);
+    async function send(token) {
+      if (!owner || accountId() !== owner || requestSignal.aborted) throw new Error('请求已取消。');
+      return fetch(`${BASE}/functions/v1/morrow-review-ai`, {
+        method: 'POST', credentials: 'omit', cache: 'no-store', signal: requestSignal,
+        headers: { apikey: PUBLIC_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    }
+    const response = await send(await refresh());
+    if (response.status !== 401 || accountId() !== owner || requestSignal.aborted) return response;
+    return send(await refresh(true));
+  }
   async function reviewRequest(payload, signal) {
-    const token = await refresh();
-    if (signal && signal.aborted) throw new Error('请求已取消。');
-    return fetch(`${BASE}/functions/v1/morrow-review-ai`, {
-      method: 'POST', credentials: 'omit', cache: 'no-store', signal,
-      headers: { apikey: PUBLIC_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
+    return aiRequest(payload, signal);
   }
   async function remoteRead() {
     const rows = await authRequest(`/rest/v1/morrow_sync_documents?select=data,revision,updated_at&user_id=eq.${encodeURIComponent(session.user.id)}&limit=1`);
@@ -351,7 +367,7 @@
     forgetSession(); state.phase = 'signed_out'; state.email = ''; setStatus('local');
     const previous = localSnapshot; localSnapshot = null; return previous;
   }
-  M.cloud = { state, signIn, open, initialize, restore, logout, save, sync, pull, startPolling, prepareCache, remoteRead, reviewRequest, useRemoteReview, configureMobileAI, clearHostedSession, isHostedWeb, cacheKey, equivalent, recoveries, mergeDocuments, prepareMerge, acceptRemote, previousMode: () => localMode };
+  M.cloud = { state, signIn, open, initialize, restore, logout, save, sync, pull, startPolling, prepareCache, remoteRead, reviewRequest, aiRequest, useRemoteReview, configureMobileAI, clearHostedSession, isHostedWeb, hasLocalServer, accountId, cacheKey, equivalent, recoveries, mergeDocuments, prepareMerge, acceptRemote, previousMode: () => localMode };
   window.addEventListener('online', () => { if (state.phase === 'active' && state.status !== 'conflict') sync().then(() => pull()); });
   window.addEventListener('storage', (event) => {
     if (event.key !== SESSION_KEY || !session || !event.newValue) return;

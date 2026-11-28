@@ -50,8 +50,24 @@
     const button = event.target.closest && event.target.closest('[data-ai-generate]');
     if (!button || button.disabled) return;
     const panel = button.closest('.review-ai');
+    if (window.M.state.demo) {
+      const demoStatus = panel.querySelector('[data-ai-result]');
+      if (demoStatus) demoStatus.textContent = '示例模式不会发送 AI 请求。退出示例后即可使用。';
+      return;
+    }
     if (refreshTimer !== null) { clearTimeout(refreshTimer); refreshTimer = null; refreshContext(panel); }
-    const model = panel.querySelector('[data-ai-model]').value.trim();
+    let model = (panel.querySelector('[data-ai-model]') || {}).value || '';
+    if (window.M && window.M.aiConfig) {
+      const scope = window.M.aiConfig.syncScope();
+      const config = await window.M.aiConfig.ensure();
+      if (scope !== window.M.aiConfig.syncScope() || panel.isConnected === false) return;
+      if (!config) {
+        panel.querySelector('[data-ai-result]').textContent = window.M.aiConfig.state.error || '请先在设置里填入你自己的 API Key，启用回顾伙伴。';
+        return;
+      }
+      model = config.model;
+    }
+    model = String(model || '').trim();
     const context = panel.querySelector('[data-ai-context]').value.trim();
     const field = panel.querySelector('[data-ai-question]');
     const question = field.value.trim() || '请结合我的记录，帮我看看这段时间有哪些值得关注的地方，以及可以尝试的一小步。';
@@ -85,7 +101,7 @@
       field.value = '';
       status.textContent = '';
     } catch (error) {
-      status.textContent = error && error.name === 'AbortError' ? '这次等得有点久，请检查网络后再试。' : '暂时无法连接，请重新启动 MORROW 后再试。';
+      status.textContent = error && error.name === 'AbortError' ? '这次等得有点久，请检查网络后再试。' : '暂时无法连接，请检查网络后重试。';
     } finally {
       clearTimeout(timer);
       button.disabled = false;
