@@ -1183,12 +1183,12 @@
         </div>
 
         <div class="ai-provider-tabs" role="group" aria-label="选择大模型服务商">
-          ${ai.providers.map((provider) => `<button type="button" class="ai-provider-tab ${provider.id === family ? 'is-selected' : ''}" data-action="ai-provider" data-provider="${a(ai.provider(state.provider).family === provider.id ? state.provider : provider.id)}" aria-pressed="${provider.id === family}" style="--ai:${provider.color};--ai-night:${provider.night || provider.color}">
+          ${ai.providers.map((provider) => `<button type="button" class="ai-provider-tab ${provider.id === family ? 'is-selected' : ''}" data-action="ai-provider" data-provider="${a(ai.provider(state.provider).family === provider.id ? state.provider : provider.id)}" aria-pressed="${provider.id === family}" ${state.busy || loading ? 'disabled' : ''} style="--ai:${provider.color};--ai-night:${provider.night || provider.color}">
             <span class="ai-provider-mark">${h(provider.mark)}</span><span>${h(provider.name)}</span>
           </button>`).join('')}
         </div>
 
-        ${regions.length ? `<label class="ai-region">密钥所属地区 <select data-ai-region aria-label="密钥所属地区">${regions.map((item) => `<option value="${a(item.id)}" ${selected.id === item.id ? 'selected' : ''}>${h(item.region)}</option>`).join('')}</select></label>` : ''}
+        ${regions.length ? `<label class="ai-region">密钥所属地区 <select data-ai-region aria-label="密钥所属地区" ${state.busy || loading ? 'disabled' : ''}>${regions.map((item) => `<option value="${a(item.id)}" ${selected.id === item.id ? 'selected' : ''}>${h(item.region)}</option>`).join('')}</select></label>` : ''}
         <div class="ai-fields">
           <label class="ai-field ai-field-key">
             <span>API Key <a class="ai-key-link" href="${a(selected.consoleUrl)}" target="_blank" rel="noopener noreferrer">获取 Key ${icon('external')}</a></span>

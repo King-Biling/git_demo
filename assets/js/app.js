@@ -782,6 +782,9 @@
 
   function renderAIForm(scope, form, keepDraft) {
     if (S.ui.modal !== 'settings' || scope !== M.aiConfig.syncScope() || form.provider !== M.aiConfig.state.selected) return;
+    const currentKey = $('[data-ai-key]');
+    const currentModel = $('[data-ai-model-input]');
+    if ((currentKey && currentKey.value.trim() !== form.key) || (currentModel && currentModel.value.trim() !== form.model)) return;
     renderOverlay();
     if (keepDraft) {
       const input = $('[data-ai-key]');
@@ -812,7 +815,9 @@
     try {
       const message = await M.aiConfig.test(form);
       if (scope === M.aiConfig.syncScope()) showToast(message || '连接成功。');
-    } catch { /* The status line displays the error. */ }
+    } catch (error) {
+      if (scope === M.aiConfig.syncScope()) showToast(error.message || '连接测试失败，请稍后重试。');
+    }
     renderAIForm(scope, form, true);
   }
 
@@ -1223,7 +1228,7 @@
       markDirty(date);
       return;
     }
-    if (target.matches('[data-ai-region]') && M.aiConfig) {
+    if (target.matches('[data-ai-region]') && M.aiConfig && !M.aiConfig.state.loading && !M.aiConfig.state.busy) {
       M.aiConfig.choose(target.value);
       renderOverlay();
       $('[data-ai-region]')?.focus();
@@ -1729,7 +1734,7 @@
         setTheme(actionEl.dataset.theme);
         break;
       case 'ai-provider':
-        if (M.aiConfig && actionEl.dataset.provider) {
+        if (M.aiConfig && !M.aiConfig.state.loading && !M.aiConfig.state.busy && actionEl.dataset.provider) {
           M.aiConfig.choose(actionEl.dataset.provider);
           renderOverlay();
         }
