@@ -7,6 +7,7 @@
   const a = M.escapeAttr;
 
   const ICONS = {
+    wallet: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M16 14h2"/>',
     moon: '<path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z"/>',
     sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.2M12 19.8V22M2 12h2.2M19.8 12H22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6"/>',
     pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
@@ -88,12 +89,13 @@
 
   function shell(content, route) {
     const s = M.state;
-    const active = ['plan', 'today', 'archive', 'review'].includes(route.name) ? route.name : 'archive';
+    const active = ['plan', 'today', 'archive', 'review', 'finance'].includes(route.name) ? route.name : 'archive';
     const nav = [
       ['plan', '今夜', 'moon', '计划明天'],
       ['today', '今日', 'sun', '执行今天'],
       ['archive', '日签', 'archive', '日签墙'],
-      ['review', '回顾', 'chart', '日、周、月、年回顾']
+      ['review', '回顾', 'chart', '日、周、月、年回顾'],
+      ['finance', '账本', 'wallet', '独立记账与财务回顾']
     ];
     const info = saveInfo();
     const currentTheme = s.data.settings.theme;
@@ -188,9 +190,10 @@
     return `<label class="domain-chip" style="--d:${d.color};--dn:${d.night}" title="切换领域">
       <span class="dot"></span><span>${h(d.short)}</span>
       <select data-field="domain" aria-label="领域">
+        ${d.archived ? `<option value="${a(d.id)}" selected>${h(d.name)}（已移除）</option>` : ''}
         ${M.DOMAINS.map((x) => `<option value="${x.id}" ${x.id === task.domain ? 'selected' : ''}>${h(x.name)}</option>`).join('')}
       </select>
-    </label>`;
+    </label><button type="button" class="text-btn task-add-domain" data-action="add-domain-inline" aria-label="为这项安排添加领域">＋</button>`;
   }
 
   function mainSlot(day, index) {
@@ -218,6 +221,7 @@
           <span class="meta-sep"></span>
           <label class="mini-field time-field"><input type="time" data-field="start" value="${a(task.start || '')}" aria-label="开始时间"><span>${task.start ? '' : '时间'}</span></label>
           <button class="quiet-btn demote" data-action="unset-main" data-id="${task.id}" data-date="${day.date}" title="移出明日主线">${icon('starFilled')}</button>
+          <span class="swipe-main-actions"><button type="button" class="quiet-btn" data-action="edit-task" aria-label="编辑主线">${icon('pen')}</button><button type="button" class="quiet-btn danger" data-action="delete-task" data-id="${task.id}" data-date="${day.date}" aria-label="删除主线">${icon('trash')}</button></span>
         </div>
       </div>
     </div>`;
@@ -235,6 +239,7 @@
         <div class="task-line">
           <input class="task-title" data-field="title" data-focus-key="title-${task.id}" value="${a(task.title)}" placeholder="一件小事" autocomplete="off" aria-label="任务标题">
           <div class="task-tools">
+            <button class="quiet-btn" data-action="edit-task" data-id="${task.id}" data-date="${day.date}" aria-label="编辑任务">${icon('pen')}</button>
             <button class="quiet-btn ${task.notes ? 'has-note' : ''}" data-action="toggle-note" data-id="${task.id}" title="备注" aria-label="编辑备注">${icon('note')}</button>
             <button class="quiet-btn" data-action="set-main" data-id="${task.id}" data-date="${day.date}" title="设为明日主线" aria-label="设为明日主线">${icon('star')}</button>
             <button class="quiet-btn danger" data-action="delete-task" data-id="${task.id}" data-date="${day.date}" title="删除" aria-label="删除任务">${icon('trash')}</button>
@@ -996,9 +1001,16 @@
     const domainCompletion = `<article class="review-visual-card is-wide"><div class="review-visual-heading"><div><h3>各领域完成情况</h3><p>每个领域已完成 / 已记录的安排</p></div><span>按项数统计</span></div>
       ${domainCompletionRows.length ? `<div class="review-chart-rows">${domainCompletionRows.slice(0, 6).join('')}</div>${domainCompletionRows.length > 6 ? `<details class="review-chart-help"><summary>查看其他 ${domainCompletionRows.length - 6} 个领域</summary><div class="review-chart-rows">${domainCompletionRows.slice(6).join('')}</div></details>` : ''}` : '<p class="review-chart-hint">有安排后显示各领域的完成情况。</p>'}
       <details class="review-chart-help"><summary>如何理解</summary><p>比例按每个领域已完成项数除以该领域总项数计算。每个领域的任务不同，记录较少时比例波动较大${current ? '，今天的安排仍在进行' : ''}。</p></details></article>`;
+    const focusedTasks = stats.days.flatMap(({ day }) => (day.tasks || []).filter((task) => task.focusSession));
+    const focusedMinutes = Math.round(focusedTasks.reduce((sum, task) => {
+      const session = task.focusSession;
+      const remaining = session.paused ? session.remainingMs : Math.max(0, session.totalMs - (Date.now() - session.startedAt));
+      return sum + Math.max(0, session.totalMs - remaining);
+    }, 0) / 60000);
+    const focusChart = `<article class="review-visual-card"><div class="review-visual-heading"><div><h3>实际专注</h3><p>专注计时中累计的时间</p></div><span>${M.minutesLabel(focusedMinutes)}</span></div><p class="review-chart-hint">${focusedTasks.length ? `来自 ${focusedTasks.length} 项有计时记录的安排，包含已完成和未完成。` : '开始专注后，这里会显示实际计时时长。'}</p></article>`;
     const observations = `<section class="review-analysis" aria-labelledby="review-analysis-title">
       <div class="review-analysis-head"><div><p class="review-kicker">基于记录自动计算</p><h2 id="review-analysis-title">一眼看懂这一${labels[type]}</h2></div><span>可展开说明与明细</span></div>
-      <div class="review-visual-grid">${completionChart}${pendingChart}${timeChart}${durationChart}${domainCompletion}</div>
+      <div class="review-visual-grid">${completionChart}${pendingChart}${timeChart}${focusChart}${durationChart}${domainCompletion}</div>
     </section>`;
     const evidence = M.reviewPeriodEvidence(data, type, range.start, range.end, today);
     const periodTitles = { day: current ? '今天的重点与负荷' : '这一天的重点与负荷', week: '这一周的每日节奏', month: '这个月的每周节奏', year: '这一年的每月节奏' };
@@ -1294,11 +1306,12 @@
           ${M.DOMAINS.map(
             (d) => `<div class="goal-field" style="--d:${d.color};--dn:${d.night}">
               <label class="domain-name-edit"><span>领域名称</span><input data-setting="domain-name" data-domain="${a(d.id)}" value="${a(d.name)}" maxlength="24" aria-label="领域名称"></label>
-              <div><input type="number" min="0" max="80" step="0.5" data-setting="goal" data-domain="${d.id}" data-focus-key="goal-${d.id}" value="${M.hoursValue(data.settings.goals[d.id])}" aria-label="每周目标小时"><em>h / 周</em></div>
+              <div><input type="number" min="0" max="80" step="0.5" data-setting="goal" data-domain="${d.id}" data-focus-key="goal-${d.id}" value="${M.hoursValue(data.settings.goals[d.id])}" aria-label="每周目标小时"><em>h / 周</em><button type="button" class="text-btn" data-action="remove-domain" data-domain="${a(d.id)}" ${M.DOMAINS.length <= 1 ? 'disabled title="至少保留一个领域"' : ''}>移除</button></div>
             </div>`
           ).join('')}
         </div>
         <button class="btn ghost small add-fixed" data-action="add-domain">${icon('plus')}添加领域</button>
+        ${Object.values(M.DOMAIN_MAP).some((d) => d.archived) ? `<details><summary>已移除的领域</summary>${Object.values(M.DOMAIN_MAP).filter((d) => d.archived).map((d) => `<p>${h(d.name)} <button type="button" class="text-btn" data-action="restore-domain" data-domain="${a(d.id)}">恢复</button></p>`).join('')}</details>` : ''}
       </section>
 
       <section class="settings-section">
@@ -1310,7 +1323,7 @@
                   .map(
                     (f) => `<div class="fixed-row" data-fixed-id="${f.id}">
                       <input data-setting="fixed-title" data-focus-key="fixed-${f.id}" value="${a(f.title || '')}" placeholder="例如：音阶 15 分钟" aria-label="固定习惯名称">
-                      <select data-setting="fixed-domain" aria-label="领域">${M.DOMAINS.map((d) => `<option value="${d.id}" ${d.id === f.domain ? 'selected' : ''}>${h(d.short)}</option>`).join('')}</select>
+              <select data-setting="fixed-domain" aria-label="领域">${M.domain(f.domain).archived ? `<option value="${a(f.domain)}" selected>${h(M.domain(f.domain).name)}（已移除）</option>` : ''}${M.DOMAINS.map((d) => `<option value="${d.id}" ${d.id === f.domain ? 'selected' : ''}>${h(d.short)}</option>`).join('')}</select>
                       <label class="fixed-min"><input type="number" min="5" max="300" step="5" data-setting="fixed-duration" value="${f.duration || 30}" aria-label="时长"><span>min</span></label>
                       <input type="time" data-setting="fixed-time" value="${a(f.time || '')}" aria-label="默认时间">
                       <button class="quiet-btn danger" data-action="remove-fixed" data-id="${f.id}" title="删除">${icon('trash')}</button>
@@ -1441,7 +1454,7 @@
           <button class="focus-btn primary" data-action="focus-finish">${icon('check')}<span>完成</span></button>
           <button class="focus-btn" data-action="focus-plus">${icon('plus')}<span>加 5 分钟</span></button>
         </div>
-        <p class="focus-hint">把手机翻过去。此刻不需要别的东西。</p>
+        <p class="focus-hint">退出时暂停并保留进度，下次可以继续。</p>
       </main>
       <footer class="focus-foot"><span>${M.formatDateCN(f.date || M.todayISO())}</span><span>空格 暂停 · Esc 退出</span></footer>
     </div>`;

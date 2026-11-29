@@ -186,7 +186,7 @@
   }
 
   function normalizeDomain(id) {
-    return DOMAIN_MAP[id] ? id : 'study';
+    return DOMAIN_MAP[id] ? id : (DOMAIN_MAP.study && !DOMAIN_MAP.study.archived ? 'study' : (DOMAINS[0]?.id || 'study'));
   }
 
   const aliasMap = new Map();
@@ -196,17 +196,19 @@
     const overrides = new Map(saved.filter((d) => d && typeof d.id === 'string').map((d) => [d.id, d]));
     const defaults = DEFAULT_DOMAINS.map((item) => {
       const name = String(overrides.get(item.id)?.name || item.name).trim().slice(0, 24) || item.name;
-      return { ...item, name, short: name, aliases: name === item.name ? item.aliases : [name] };
+      return { ...item, name, short: name, archived: Boolean(overrides.get(item.id)?.archived), aliases: name === item.name ? item.aliases : [name] };
     });
     const custom = saved.filter((d) => d && /^custom_[a-z0-9_]+$/.test(d.id) && typeof d.name === 'string' && d.name.trim())
       .filter((d, index, list) => list.findIndex((item) => item.id === d.id) === index)
-      .map((d) => ({ id: d.id, name: d.name.trim().slice(0, 24), short: d.name.trim().slice(0, 24), color: '#56776b', night: '#9dc2b3', aliases: [] }));
-    DOMAINS.splice(0, DOMAINS.length, ...defaults, ...custom);
+      .map((d) => ({ id: d.id, name: d.name.trim().slice(0, 24), short: d.name.trim().slice(0, 24), archived: Boolean(d.archived), color: '#56776b', night: '#9dc2b3', aliases: [] }));
+    const all = [...defaults, ...custom];
+    if (all.every((d) => d.archived)) all.find((d) => d.id === 'study').archived = false;
+    DOMAINS.splice(0, DOMAINS.length, ...all.filter((d) => !d.archived));
     Object.keys(DOMAIN_MAP).forEach((id) => delete DOMAIN_MAP[id]);
     aliasMap.clear();
-    DOMAINS.forEach((d) => {
+    all.forEach((d) => {
       DOMAIN_MAP[d.id] = d;
-      [d.name, ...d.aliases].forEach((alias) => aliasMap.set(alias, d.id));
+      if (!d.archived) [d.name, ...d.aliases].forEach((alias) => aliasMap.set(alias, d.id));
     });
   }
 
@@ -272,7 +274,7 @@
     // 关键词推断（不删词）
     if (!domainId) {
       for (const [re, id] of keywordDomain) {
-        if (re.test(text)) {
+        if (DOMAIN_MAP[id] && !DOMAIN_MAP[id].archived && re.test(text)) {
           domainId = id;
           break;
         }
@@ -286,7 +288,7 @@
 
     return {
       title: text,
-      domain: domainId || 'study',
+      domain: domainId || (DOMAIN_MAP.study && !DOMAIN_MAP.study.archived ? 'study' : (DOMAINS[0]?.id || 'study')),
       duration: duration || null,
       start
     };

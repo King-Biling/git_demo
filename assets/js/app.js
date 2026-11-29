@@ -57,6 +57,12 @@
     const date = /^\d{4}-\d{2}-\d{2}$/.test(parts[1] || '') ? parts[1] : null;
     if (name === 'today') return { name: 'today', date: M.todayISO() };
     if (name === 'archive') return { name: 'archive' };
+    if (name === 'finance') {
+      const period = ['day', 'week', 'month', 'year'].includes(parts[1]) ? parts[1] : 'month';
+      const candidate = parts[2];
+      const anchor = /^\d{4}-\d{2}-\d{2}$/.test(candidate || '') && M.isoLocal(M.parseISO(candidate)) === candidate ? candidate : M.todayISO();
+      return { name: 'finance', period, anchor, date: M.reviewPeriod(period, anchor).start };
+    }
     if (name === 'review') {
       const period = ['day', 'week', 'month', 'year'].includes(parts[1]) ? parts[1] : 'week';
       const candidate = period === 'week' && date ? date : parts[2];
@@ -213,12 +219,14 @@
       plan: `${M.formatMonthDay(route.date)} ${M.WEEKDAYS_CN[M.weekdayIndex(route.date)]} · 今夜`,
       today: `今日 · ${M.formatMonthDay(M.todayISO())}`,
       archive: '日签墙',
+      finance: '账本',
       review: '回顾',
       day: `${M.formatMonthDay(route.date)} ${M.WEEKDAYS_CN[M.weekdayIndex(route.date)]} · 日签`
     };
     document.title = `${titles[route.name] || '明日'} — MORROW`;
     lastRouteKey = routeKey;
     if (typeof M.onReviewRendered === 'function') M.onReviewRendered(route);
+    if (typeof M.onFinanceRendered === 'function') M.onFinanceRendered(route);
     updateSaveUI();
     if (changed) {
       const view = $('.view');
@@ -651,23 +659,42 @@
   function openFocus(date, id) {
     const task = findTask(date, id);
     if (!task) return;
-    const totalMs = Math.max(1, Number(task.duration) || 25) * 60000;
+    const saved = task.focusSession;
+    const valid = saved && Number.isFinite(saved.totalMs) && saved.totalMs > 0 && Number.isFinite(saved.remainingMs);
+    const totalMs = valid ? saved.totalMs : Math.max(1, Number(task.duration) || 25) * 60000;
     S.ui.focus = {
       task: { ...task },
       date,
       totalMs,
-      remainingMs: totalMs,
-      startedAt: Date.now(),
-      paused: false
+      remainingMs: valid ? Math.max(0, Math.min(saved.remainingMs, totalMs)) : totalMs,
+      startedAt: valid && !saved.paused && Number.isFinite(saved.startedAt) ? saved.startedAt : Date.now(),
+      paused: valid ? Boolean(saved.paused) : false
     };
     S.ui.modal = null;
     S.ui.palette = false;
     focusNotified = false;
     renderOverlay();
     tickFocus();
+    persistFocus();
+  }
+
+  function persistFocus() {
+    const f = S.ui.focus;
+    const task = f && findTask(f.date, f.task.id);
+    if (!task) return;
+    task.focusSession = { totalMs: f.totalMs, remainingMs: f.remainingMs, startedAt: f.startedAt, paused: f.paused };
+    M.touchDay(getDay(f.date));
+    markDirty(f.date);
+    saveSoon();
   }
 
   function closeFocus() {
+    const f = S.ui.focus;
+    if (f) {
+      tickFocus();
+      f.paused = true;
+      persistFocus();
+    }
     S.ui.focus = null;
     focusNotified = false;
     renderOverlay();
@@ -687,6 +714,7 @@
         f.paused = true;
         focusNotified = true;
         showToast('时间到了。完成，或者再给自己五分钟。');
+        persistFocus();
       }
     }
     const timeEl = document.getElementById('focus-time');
@@ -709,6 +737,7 @@
       focusNotified = false;
       renderOverlay();
       tickFocus();
+      persistFocus();
       return;
     }
     if (f.paused) {
@@ -720,17 +749,20 @@
     }
     renderOverlay();
     tickFocus();
+    persistFocus();
   }
 
   function extendFocus() {
     const f = S.ui.focus;
     if (!f) return;
+    tickFocus();
     f.totalMs += 5 * 60000;
     f.remainingMs += 5 * 60000;
     focusNotified = false;
     if (!f.paused) f.startedAt = Date.now() - (f.totalMs - f.remainingMs);
     renderOverlay();
     tickFocus();
+    persistFocus();
   }
 
   function finishFocus() {
@@ -738,6 +770,10 @@
     if (!f) return;
     const task = findTask(f.date, f.task.id);
     if (task && !task.done) {
+      tickFocus();
+      f.paused = true;
+      task.focusSession = { totalMs: f.totalMs, remainingMs: f.remainingMs, startedAt: f.startedAt, paused: true };
+      task.focusActualMs = Math.max(0, f.totalMs - f.remainingMs);
       task.done = true;
       task.doneAt = new Date().toISOString();
       const day = getDay(f.date);
@@ -1594,6 +1630,31 @@
     const id = actionEl.dataset.id;
 
     switch (action) {
+      case 'edit-task': {
+        const row = actionEl.closest('[data-task-id]');
+        row?.querySelector('[data-field="title"]')?.focus();
+        break;
+      }
+      case 'add-domain-inline': {
+        const row = actionEl.closest('[data-task-id]');
+        const task = row && findTask(row.dataset.date, row.dataset.taskId);
+        if (!task) break;
+        const value = window.prompt('新领域叫什么名字？');
+        if (value === null) break;
+        const name = value.trim().slice(0, 24);
+        if (!name) { showToast('请输入领域名称。'); break; }
+        if (Object.values(M.DOMAIN_MAP).some((item) => item.name === name)) { showToast('这个领域名称已经存在。'); break; }
+        const domainId = `custom_${M.uid('d')}`;
+        S.data.domains = S.data.domains || [];
+        S.data.domains.push({ id: domainId, name });
+        M.configureDomains(S.data);
+        task.domain = domainId;
+        M.touchDay(getDay(row.dataset.date));
+        markDirty(row.dataset.date);
+        saveSoon();
+        render({ scrollTop: false });
+        break;
+      }
       case 'prev-date':
         if (S.route.name === 'plan' || S.route.name === 'day') go(`#/${S.route.name}/${M.addDays(S.route.date, -1)}`);
         break;
@@ -1807,6 +1868,22 @@
         if (input) { input.focus(); input.select(); }
         break;
       }
+      case 'remove-domain':
+      case 'restore-domain': {
+        const domain = M.DOMAIN_MAP[actionEl.dataset.domain];
+        if (!domain || (action === 'remove-domain' && M.DOMAINS.length <= 1)) break;
+        S.data.domains = S.data.domains || [];
+        let saved = S.data.domains.find((item) => item.id === domain.id);
+        if (!saved) { saved = { id: domain.id, name: domain.name }; S.data.domains.push(saved); }
+        saved.archived = action === 'remove-domain';
+        M.configureDomains(S.data);
+        markDirty(null);
+        saveSoon();
+        render({ scrollTop: false });
+        renderOverlay();
+        showToast(saved.archived ? '领域已移除，历史安排仍保留原领域。' : '领域已恢复。');
+        break;
+      }
       case 'remove-fixed':
         removeFixed(actionEl.dataset.id);
         break;
@@ -1915,6 +1992,22 @@
   }
 
   function bindEvents() {
+    let swipe = null;
+    document.addEventListener('touchstart', (event) => {
+      const row = event.target.closest?.('.task-row, .main-slot.has-task');
+      if (!row || event.touches.length !== 1) { swipe = null; return; }
+      swipe = { row, x: event.touches[0].clientX, y: event.touches[0].clientY };
+    }, { passive: true });
+    document.addEventListener('touchend', (event) => {
+      if (!swipe || !event.changedTouches.length) return;
+      const dx = event.changedTouches[0].clientX - swipe.x;
+      const dy = event.changedTouches[0].clientY - swipe.y;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        document.querySelectorAll('.task-row.swipe-open, .main-slot.swipe-open').forEach((row) => { if (row !== swipe.row) row.classList.remove('swipe-open'); });
+        swipe.row.classList.toggle('swipe-open', dx < 0);
+      }
+      swipe = null;
+    }, { passive: true });
     document.addEventListener('click', onClick);
     document.addEventListener('input', onInput);
     document.addEventListener('change', onChange);
@@ -1931,7 +2024,7 @@
       S.ui.palette = false;
       S.ui.modal = null;
       S.ui.confirm = null;
-      S.ui.focus = null;
+      if (S.ui.focus) closeFocus();
       render();
     });
     window.addEventListener('pagehide', flush);
@@ -2095,6 +2188,11 @@
         if (S.ui.modal === 'settings' && scope === M.aiConfig.syncScope() && !document.activeElement?.matches('[data-ai-key], [data-ai-model-input]')) renderOverlay();
       });
     }
+  };
+  M.saveFinance = function () {
+    markDirty(null);
+    saveSoon();
+    render({ scrollTop: false });
   };
   M.renderOverlay = renderOverlay;
   M.commands = commands;
