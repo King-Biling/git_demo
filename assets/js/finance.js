@@ -16,6 +16,7 @@
   let analysis = new Map();
   const conversations = new Map();
   let running = null;
+  let preparing = false;
   let timer = null;
 
   function entries() {
@@ -66,7 +67,7 @@
     const comparison = stats.comparison;
     return [
       `财务账本周期：${route.period}，${stats.range.start} 至 ${stats.range.end}；币种 ${currency}。`,
-      `收入 ${money(stats.income)}，支出 ${money(stats.expense)}，净收支 ${money(stats.income - stats.expense)}；共 ${stats.rows.length} 笔，${stats.activeDays} 天有记录。`,
+      stats.rows.length ? `收入 ${money(stats.income)}，支出 ${money(stats.expense)}，净收支 ${money(stats.income - stats.expense)}；共 ${stats.rows.length} 笔，${stats.activeDays} 天有记录。` : '该周期尚无账本记录，无法计算收支或判断消费情况。',
       `单笔支出中位数：${stats.median === null ? '没有支出记录' : money(stats.median)}。`,
       `支出分类：${stats.categories.slice(0, 20).map(([name, value]) => `${name} ${money(value)}（${(value / stats.expense * 100).toFixed(1)}%）`).join('；') || '没有支出记录'}${stats.categories.length > 20 ? `；另有 ${stats.categories.length - 20} 个分类` : ''}。`,
       `支出时间分布：${stats.timeline.map(([date, value]) => `${date} ${money(value)}`).join('；') || '没有支出记录'}。`,
@@ -90,13 +91,17 @@
     const content = `<section class="finance-page">
       <header class="finance-head"><div><p class="review-kicker">MORROW · 账本</p><h1>收支，清清楚楚</h1><p>只统计账本中记录的金额</p></div>
         <label>查看币种 <select data-finance-currency>${currencies.map((c) => `<option ${currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label></header>
+      <div data-mobile-group="finance" data-mobile-default="overview">
+      ${M.views._helpers.mobileSectionNav([['overview', '总览'], ['entry', '记账'], ['records', '流水'], ['partner', '伙伴']])}
+      <div data-mobile-panel="overview records partner">
       <nav class="review-tabs" aria-label="账本周期">${Object.entries(labels).map(([key, label]) => `<a href="#/finance/${key}/${route.anchor}" ${route.period === key ? 'aria-current="page"' : ''}>${label}回顾</a>`).join('')}</nav>
-      <div class="finance-period"><a class="text-btn" href="#/finance/${route.period}/${stats.range.previous}">← 上一${labels[route.period]}</a><strong>${h(stats.range.start)}${stats.range.end === stats.range.start ? '' : ' — ' + h(stats.range.end)}</strong><a class="text-btn" href="#/finance/${route.period}/${stats.range.next}">下一${labels[route.period]} →</a><label>选择日期 <input type="date" data-finance-date value="${a(route.anchor)}"></label></div>
+      <div class="finance-period"><a class="text-btn" href="#/finance/${route.period}/${stats.range.previous}">← 上一${labels[route.period]}</a><strong>${h(stats.range.start)}${stats.range.end === stats.range.start ? '' : ' — ' + h(stats.range.end)}</strong><a class="text-btn" href="#/finance/${route.period}/${stats.range.next}">下一${labels[route.period]} →</a><label>选择日期 <input type="date" data-finance-date value="${a(route.anchor)}"></label></div></div>
+      <div data-mobile-panel="overview">
       <div class="finance-metrics"><div><span>支出</span><strong>${h(money(stats.expense))}</strong></div><div><span>收入</span><strong>${h(money(stats.income))}</strong></div><div><span>净收支</span><strong>${h(money(stats.income - stats.expense))}</strong></div><div><span>记录</span><strong>${stats.rows.length} 笔</strong><small>${stats.activeDays} 天有记录</small></div></div>
       <div class="finance-grid"><section class="finance-panel"><h2>支出分类</h2><p>占已记录支出的比例</p>${bars || '<p>当前周期还没有支出。</p>'}</section><section class="finance-panel"><h2>支出节奏</h2><p>${route.period === 'year' ? '按月' : '按有支出记录的日期'}汇总</p>${timeline || '<p>当前周期还没有支出。</p>'}</section></div>
       <p class="finance-stat">单笔支出中位数 ${stats.median === null ? '暂无数据' : h(money(stats.median))} · ${stats.rows.length} 笔收支记录。未记录的日期不能视为零消费。</p>
-      <section class="finance-panel"><h2>周期比较</h2><p>${h(comparisonText)}</p><p>进行中的周期按已过去的日期比较；完整周期按各自自然日期比较。记录不完整会影响结果。</p></section>
-      <section class="finance-panel"><h2>${saved ? '编辑一笔' : '记一笔'}</h2><form data-finance-form class="finance-form">
+      <section class="finance-panel"><h2>周期比较</h2><p>${h(comparisonText)}</p><p>进行中的周期按已过去的日期比较；完整周期按各自自然日期比较。记录不完整会影响结果。</p></section></div>
+      <section class="finance-panel" data-mobile-panel="entry"><h2>${saved ? '编辑一笔' : '记一笔'}</h2><form data-finance-form class="finance-form">
         <label>收支<select name="type"><option value="expense" ${selected.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${selected.type === 'income' ? 'selected' : ''}>收入</option></select></label>
         <label>金额<input name="amount" type="text" inputmode="decimal" required placeholder="0.00" value="${selected.cents ? a((selected.cents / 100).toFixed(2)) : ''}"></label>
         <label>币种<select name="currency">${currencies.map((c) => `<option ${selected.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
@@ -105,11 +110,11 @@
         <label>备注<input name="note" maxlength="120" placeholder="选填" value="${a(selected.note)}"></label>
         <div class="finance-form-actions"><button class="btn primary" type="submit">${saved ? '保存修改' : '保存记录'}</button>${saved ? '<button type="button" class="btn ghost" data-finance-cancel>取消编辑</button>' : ''}</div>
       </form><p role="status" data-finance-form-error></p></section>
-      <section class="finance-panel"><h2>流水</h2>${rows || '<p>这个周期还没有记录。</p>'}</section>
-      <section class="finance-panel finance-ai"><h2>和回顾伙伴聊聊账本</h2><p>分析仅使用当前周期和所选币种的汇总数据。</p><div data-finance-analysis role="status">${h(cached || (stats.rows.length ? '正在准备分析…' : '有记录后可以生成分析。'))}</div>
-        <button class="btn ghost small" type="button" data-finance-analyze ${stats.rows.length ? '' : 'disabled'}>重新分析</button><div data-finance-thread aria-live="polite"></div>
-        <form data-finance-chat class="finance-chat"><label>想聊什么<input name="question" maxlength="1000" placeholder="例如：我可以怎样调整支出？"></label><button class="btn primary" type="submit" ${stats.rows.length ? '' : 'disabled'}>发送</button></form>
-      </section></section>`;
+      <section class="finance-panel" data-mobile-panel="records"><h2>流水</h2>${rows || '<p>这个周期还没有记录。</p>'}</section>
+      <section class="finance-panel finance-ai" data-mobile-panel="partner"><h2>和回顾伙伴聊聊账本</h2><p>分析仅使用当前周期和所选币种的汇总数据。</p><div data-finance-analysis role="status" aria-live="polite">${h(cached || (stats.rows.length ? '正在准备分析…' : '本周期还没有记录，你也可以先和我聊聊。'))}</div>
+        <button class="btn ghost small" type="button" data-finance-analyze ${stats.rows.length ? '' : 'disabled'}>重新分析</button><div data-finance-thread aria-live="polite">${(conversations.get(cacheKey) || []).map((message) => `<p>${message.role === 'user' ? '你' : '回顾伙伴'}：${h(message.content)}</p>`).join('')}</div>
+        <form data-finance-chat class="finance-chat"><label>想聊什么<input name="question" maxlength="1000" placeholder="例如：我可以怎样调整支出？"></label><button class="btn primary" type="submit" ${M.state.demo ? 'disabled' : ''}>发送</button></form>
+      </section></div></section>`;
     return M.views._helpers.shell(content, route);
   };
   function currentKey(route, stats) {
@@ -117,17 +122,30 @@
     return JSON.stringify([M.cloud?.accountId?.() || 'local', config?.provider, config?.model, context(route, stats)]);
   }
   async function ask(question, automatic) {
-    if (running || M.state.demo || M.state.route.name !== 'finance') return;
+    if (running || preparing || M.state.demo || M.state.route.name !== 'finance') return false;
     const route = { ...M.state.route };
     const stats = summarize(route);
-    if (!stats.rows.length) return;
-    const config = await M.aiConfig.ensure();
-    if (M.state.route.name !== 'finance') return;
+    if (automatic && !stats.rows.length) return false;
+    const owner = M.cloud?.accountId?.() || '';
+    let config;
+    preparing = true;
+    const status = document.querySelector('[data-finance-analysis]');
+    if (status) status.textContent = '正在连接回顾伙伴…';
+    try {
+      config = await M.aiConfig.ensure();
+    } catch (error) {
+      const output = document.querySelector('[data-finance-analysis]');
+      if (output && M.state.route.name === 'finance') output.textContent = error.message || '暂时无法连接，请重试。';
+      return false;
+    } finally {
+      preparing = false;
+    }
+    if (M.state.route.name !== 'finance' || (M.cloud?.accountId?.() || '') !== owner) return false;
     const key = currentKey(route, stats);
     const output = document.querySelector('[data-finance-analysis]');
-    if (currentKey(M.state.route, summarize(M.state.route)) !== key) return;
-    if (!config) { if (output) output.textContent = M.aiConfig.state.error || '在设置中启用回顾伙伴后，就可以分析账本。'; return; }
-    if (running) return;
+    if (currentKey(M.state.route, summarize(M.state.route)) !== key) return false;
+    if (!config) { if (output) output.textContent = M.aiConfig.state.error || '在设置中启用回顾伙伴后，就可以分析账本。'; return false; }
+    if (running) return false;
     const controller = new AbortController();
     running = controller;
     if (output) output.textContent = '正在结合账本整理…';
@@ -139,17 +157,23 @@
         method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
       });
-      const result = await response.json();
-      if (!response.ok || !result.ok) throw new Error(result.error || '暂时无法完成分析。');
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result || !result.ok) throw new Error(result?.error || '暂时无法完成分析，请稍后重试。');
       if (M.state.route.name !== 'finance' || currentKey(M.state.route, summarize(M.state.route)) !== key) return;
-      if (automatic) { analysis.set(key, result.text); const currentOutput = document.querySelector('[data-finance-analysis]'); if (currentOutput) currentOutput.textContent = result.text; }
+      const answer = (result.text || '暂时没有收到回复，请稍后重试。') + (result.incomplete ? '\n\n回复未完整生成，可以重新提问。' : '');
+      if (automatic) { analysis.set(key, answer); const currentOutput = document.querySelector('[data-finance-analysis]'); if (currentOutput) currentOutput.textContent = answer; }
       else {
-        conversations.set(key, [...history, { role: 'user', content: question }, { role: 'assistant', content: String(result.text || '').slice(0, 2500) }].slice(-8));
+        conversations.set(key, [...history, { role: 'user', content: question }, { role: 'assistant', content: answer.slice(0, 2500) }].slice(-8));
         if (output) output.textContent = analysis.get(key) || '已根据当前账本回答。';
         const thread = document.querySelector('[data-finance-thread]');
-        if (thread) { const item = document.createElement('p'); item.textContent = '你：' + question + '\n回顾伙伴：' + result.text; thread.append(item); }
+        if (thread) { const item = document.createElement('p'); item.textContent = '你：' + question + '\n回顾伙伴：' + answer; thread.append(item); }
       }
-    } catch (error) { if (output && M.state.route.name === 'finance') output.textContent = error.name === 'AbortError' ? '等待超时，请稍后重试。' : (error.message || '连接失败，请稍后重试。'); }
+      return true;
+    } catch (error) {
+      const activeOutput = document.querySelector('[data-finance-analysis]');
+      if (activeOutput && M.state.route.name === 'finance' && currentKey(M.state.route, summarize(M.state.route)) === key) activeOutput.textContent = error.name === 'AbortError' ? '等待超时，请稍后重试。' : error instanceof TypeError ? '无法连接，请检查网络后重试。' : (error.message || '连接失败，请稍后重试。');
+      return false;
+    }
     finally {
       clearTimeout(timeout);
       running = null;
@@ -172,7 +196,7 @@
   document.addEventListener('click', (event) => {
     const target = event.target.closest('[data-finance-edit], [data-finance-delete], [data-finance-cancel], [data-finance-analyze]');
     if (!target || M.state.route.name !== 'finance') return;
-    if (target.hasAttribute('data-finance-edit')) { editing = target.dataset.financeEdit; M.render({ scrollTop: false }); document.querySelector('[data-finance-form]')?.scrollIntoView({ block: 'center' }); }
+    if (target.hasAttribute('data-finance-edit')) { editing = target.dataset.financeEdit; M.selectMobileSection?.('finance', 'entry'); M.render({ scrollTop: false }); document.querySelector('[data-finance-form]')?.scrollIntoView({ block: 'center' }); }
     if (target.hasAttribute('data-finance-cancel')) { editing = null; M.render({ scrollTop: false }); }
     if (target.hasAttribute('data-finance-delete')) {
       const item = M.state.data.finance?.entries?.[target.dataset.financeDelete];
@@ -185,7 +209,15 @@
     if (form.matches('[data-finance-chat]')) {
       event.preventDefault();
       const question = new FormData(form).get('question').trim();
-      if (question && !running) { ask(question, false); form.reset(); }
+      if (question && !running && !preparing) {
+        ask(question, false).then((sent) => {
+          const field = form.querySelector?.('[name="question"]');
+          if (sent && field && field.value.trim() === question) field.value = '';
+        });
+      } else if (question) {
+        const output = document.querySelector('[data-finance-analysis]');
+        if (output) output.textContent = '上一条还在处理，请稍等片刻。';
+      }
       return;
     }
     if (!form.matches('[data-finance-form]')) return;
@@ -209,6 +241,7 @@
     }
     if (!M.state.data.finance) M.state.data.finance = { entries: {} };
     if (!M.state.data.finance.entries) M.state.data.finance.entries = {};
+    const wasEditing = Boolean(editing);
     const id = editing || M.uid('money');
     const old = M.state.data.finance.entries[id];
     M.state.data.finance.entries[id] = { id, type: kind, cents, currency: unit, date, category, note: String(values.get('note')).trim(), createdAt: old?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
@@ -216,7 +249,9 @@
     currency = unit;
     const range = M.reviewPeriod(M.state.route.period, M.state.route.anchor);
     const nextHash = `#/finance/${M.state.route.period}/${date}`;
+    if (wasEditing) M.selectMobileSection?.('finance', 'records');
     M.saveFinance();
+    M.showToast?.(M.state.demo ? '示例记录已更新。' : '记录已更新，正在保存。');
     if (date < range.start || date > range.end) location.hash = nextHash;
   });
 })();

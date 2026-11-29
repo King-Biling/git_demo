@@ -185,6 +185,10 @@
       </button>`;
   }
 
+  function mobileSectionNav(items) {
+    return `<nav class="mobile-section-nav" aria-label="页面内容">${items.map(([id, label]) => `<button type="button" data-mobile-section="${a(id)}" aria-pressed="false">${h(label)}</button>`).join('')}</nav>`;
+  }
+
   function domainChipSelect(task) {
     const d = M.domain(task.domain);
     return `<label class="domain-chip" style="--d:${d.color};--dn:${d.night}" title="切换领域">
@@ -381,8 +385,10 @@
           : '补写这一天的<em>计划</em>。';
     const sub = `${M.formatDateFull(iso)} · ${stats.total ? `已有 ${stats.total} 项安排，预计 ${M.minutesLabel(stats.planned)}` : '还没有安排，先写下一件最重要的事'}`;
     const content = `${pageHead({ kicker, title, sub, date: iso, tools: planTools(iso, day) })}
+      <div data-mobile-group="plan" data-mobile-default="tasks">
+      ${mobileSectionNav([['tasks', '安排'], ['details', '时间与领域']])}
       <div class="plan-grid">
-        <div class="plan-main">
+        <div class="plan-main" data-mobile-panel="tasks">
           <section class="section main-section">
             <div class="section-head"><h2>${isTomorrow ? '明日三件事' : '这一天的主线'}</h2><span class="section-note">先定主线，再填缝隙</span></div>
             <div class="main-slots">${[0, 1, 2].map((i) => mainSlot(day, i)).join('')}</div>
@@ -429,12 +435,12 @@
           </section>
         </div>
 
-        <aside class="plan-side">
+        <aside class="plan-side" data-mobile-panel="details">
           ${timelineSection(day, iso)}
           ${domainSection(iso)}
           ${capacitySection(day)}
         </aside>
-      </div>`;
+      </div></div>`;
     return shell(content, route);
   };
 
@@ -604,13 +610,15 @@
     const restTasks = (day.tasks || []).filter((t) => t.main === null || t.main === undefined);
 
     const content = `${pageHead({ kicker: `<span class="live-clock" data-clock>${new Date().toTimeString().slice(0, 5)}</span> TODAY · 今日`, title, sub, date: iso, tools })}
-      ${nextPanel}
+      <div data-mobile-group="today" data-mobile-default="journey">
+      ${mobileSectionNav([['journey', '当前'], ['tasks', '安排'], ['reflection', '小结'], ['details', '时间线']])}
+      <div data-mobile-panel="journey">${nextPanel}
       ${carryoverPrompt(iso)}
-      ${journeySection(day, next)}
+      ${journeySection(day, next)}</div>
 
       <div class="today-grid">
         <div class="today-main">
-          <section class="section today-list-section">
+          <div data-mobile-panel="tasks"><section class="section today-list-section">
             <div class="section-head"><h2>今日主线</h2><span class="section-note">${mainTasks.filter((t) => t.done).length}/${mainTasks.length} 完成</span></div>
             <div class="today-exec-list">
               ${mainTasks.length ? mainTasks.map((t) => executionRow(t, day)).join('') : `<div class="small-empty">还没有主线。去计划里写下最重要的三件事。</div>`}
@@ -633,7 +641,7 @@
             <button class="quick-submit" type="submit" aria-label="添加安排">添加 ${icon('arrowRight')}</button>
           </form>
 
-          <section class="daily-note-section">
+          </div><div data-mobile-panel="reflection"><section class="daily-note-section">
             <div class="intention-head"><span>今日小结</span><span class="hand-star">✳</span></div>
             <textarea class="daily-note-input" data-field="note" data-date="${iso}" data-focus-key="note-${iso}" rows="3" placeholder="今天发生了什么？有什么想记住的？">${h(day.note)}</textarea>
           </section>
@@ -653,17 +661,17 @@
               ${sealed ? sealStamp(iso, day.sealedAt ? new Date(day.sealedAt).toTimeString().slice(0, 5) : '') : `<button class="seal-button" data-action="seal-day" data-date="${iso}" ${!M.hasContent(day) ? 'disabled' : ''}><span class="seal-button-inner">封存<br>今天</span></button>`}
               ${sealed ? `<button class="text-btn" data-action="print-day" data-date="${iso}">${icon('print')}打印日签</button>` : ''}
             </div>
-          </section>
+          </section></div>
         </div>
 
-        <aside class="today-side">
+        <aside class="today-side" data-mobile-panel="details">
           ${timelineSection(day, iso)}
           ${todayDomainSection(day)}
           <section class="side-section today-quote-section">
             <p class="side-quote">“慢一点，做深一点。<br>今天只需要赢一次。”</p>
           </section>
         </aside>
-      </div>`;
+      </div></div>`;
     return shell(content, route);
   };
 
@@ -1146,8 +1154,12 @@
       ${dayNotes.length || weekNotes.length || monthNotes.length ? `<div class="review-traces">${dayNotes.map(({ date, text }) => `<a href="#/review/day/${date}"><span>${M.formatDateCN(date)}</span><p>${h(text)}</p></a>`).join('')}${weekNotes.map(({ key, text }) => `<a href="#/review/week/${key}"><span>${M.formatWeekRange(key)} · 周回顾</span><p>${h(text)}</p></a>`).join('')}${monthNotes.map(({ key, text }) => `<a href="#/review/month/${key}"><span>${M.parseISO(key).getMonth() + 1}月 · 月回顾</span><p>${h(text)}</p></a>`).join('')}</div>` : '<p class="review-empty">写下日小结或周小结后，可以在这里回看。</p>'}</section>`;
     const content = `${pageHead({ kicker: `REVIEW · ${labels[type]}回顾`, title: `${labels[type]}回顾，<em>留一点时间给自己</em>。`, sub: h(periodName), tools })}
       ${tabs}
-      <p class="review-explanation">${future ? '这是未来的周期。等日子到来后，记录会逐渐汇集在这里。' : '统计依据各日期目前保存的安排与完成状态，未记录的活动不会计入。跨日延续的安排按各日期分别计数。时长来自安排时填写的预计时长。'}${current ? ' 比较时排除尚在进行的今天，并使用相同天数。' : ''}</p>
-      ${metrics}${analysisPanel}${periodDetails}${observations}${trend}${traces}${goals}${form}${oldNote}${taskList}`;
+      <div data-mobile-group="review" data-mobile-default="overview">
+      ${mobileSectionNav([['overview', '数据'], ['partner', '伙伴'], ['reflection', '写回顾']])}
+      <div data-mobile-panel="overview"><p class="review-explanation">${future ? '这是未来的周期。等日子到来后，记录会逐渐汇集在这里。' : '统计依据各日期目前保存的安排与完成状态，未记录的活动不会计入。跨日延续的安排按各日期分别计数。时长来自安排时填写的预计时长。'}${current ? ' 比较时排除尚在进行的今天，并使用相同天数。' : ''}</p>
+      ${metrics}</div><div data-mobile-panel="partner">${analysisPanel}</div>
+      <div data-mobile-panel="overview">${periodDetails}${observations}${trend}${traces}${goals}</div>
+      <div data-mobile-panel="reflection">${form}${oldNote}</div><div data-mobile-panel="overview">${taskList}</div></div>`;
     return shell(content, route);
   };
 
@@ -1264,9 +1276,12 @@
       ${recoveryCount ? `<p class="cloud-warning">本设备有 ${recoveryCount} 份尚待确认的恢复副本。</p><div class="data-actions">${Array.from({ length: recoveryCount }, (_, index) => `<button type="button" class="btn ghost small" data-cloud-action="download-recovery" data-recovery-index="${index}">下载副本 ${index + 1}</button>`).join('')}</div>` : ''}
       <p class="cloud-message" data-cloud-message role="status" aria-live="polite">${cloud && cloud.phase !== 'active' && cloud.error ? h(cloud.error) : ''}</p>
     </section>`;
-    const body = `<div class="settings-sections">
+    const body = `<div class="settings-sections" data-mobile-group="settings" data-mobile-default="connection">
+      ${mobileSectionNav([['connection', '连接'], ['preferences', '偏好'], ['domains', '领域'], ['storage', '存档']])}
+      <div data-mobile-panel="connection">
       ${aiSettingsSection()}
-      ${cloudSection}
+      ${cloudSection}</div>
+      <div data-mobile-panel="preferences">
       <section class="settings-section">
         <div class="settings-head"><h3>称呼</h3><p>只用于页面上的问候，可以不填。</p></div>
         <label class="field wide"><span>你的名字</span><input data-setting="name" data-focus-key="setting-name" value="${a(data.me.name || '')}" placeholder="怎么称呼你？" maxlength="20"></label>
@@ -1298,8 +1313,9 @@
       <section class="settings-section">
         <div class="settings-head"><h3>一天的节奏</h3><p>为计划设置一个参考容量，留白多少由你决定。</p></div>
         <label class="field wide"><span>每日计划容量（小时）</span><input type="number" min="0.5" max="24" step="0.5" data-setting="daily-capacity" data-focus-key="daily-capacity" value="${M.hoursValue(data.settings.dailyCapacity)}"></label>
-      </section>
+      </section></div>
 
+      <div data-mobile-panel="domains">
       <section class="settings-section">
         <div class="settings-head"><h3>领域与每周目标</h3><p>修改名称或添加领域，按小时填写目标。填 0 表示不设目标。</p></div>
         <div class="goal-grid">
@@ -1336,7 +1352,7 @@
         <button class="btn ghost small add-fixed" data-action="add-fixed">${icon('plus')}添加固定习惯</button>
       </section>
 
-      <section class="settings-section data-section">
+      </div><div data-mobile-panel="storage"><section class="settings-section data-section">
         <div class="settings-head"><h3>数据与存档</h3><p>${modeNote}</p></div>
         <div class="storage-status ${demo ? 'demo' : storage.mode}">
           <span class="status-dot"></span>
@@ -1354,7 +1370,7 @@
         <div class="about-mark">M<span>·</span></div>
         <div><strong>MORROW · 明日</strong><p>本地优先，按需连接你的账号与云端。</p></div>
         <span class="version">v1.0</span>
-      </section>
+      </section></div>
     </div>`;
     return modalShell({ kicker: 'SETTINGS · 设置', title: '把这里调成你的样子。', body, cls: 'settings-modal' });
   }
@@ -1460,5 +1476,5 @@
     </div>`;
   };
 
-  views._helpers = { icon, shell, pageHead, dateLockup, taskRow, timelineSection, domainSection, saveInfo, dateStepper, sealStamp, executionRow, spectrum, countLockup };
+  views._helpers = { icon, shell, pageHead, dateLockup, taskRow, timelineSection, domainSection, saveInfo, dateStepper, sealStamp, executionRow, spectrum, countLockup, mobileSectionNav };
 })();

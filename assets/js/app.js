@@ -39,6 +39,26 @@
   let toastTimer = null;
   let lastRouteKey = '';
   let focusNotified = false;
+  const mobileSections = new Map();
+
+  function updateMobileSections(root) {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    root.querySelectorAll('[data-mobile-group]').forEach((group) => {
+      const name = group.dataset.mobileGroup;
+      const selected = mobileSections.get(name) || group.dataset.mobileDefault;
+      group.dataset.mobileActive = selected;
+      group.querySelectorAll('[data-mobile-panel]').forEach((panel) => {
+        panel.classList.toggle('mobile-panel-inactive', !panel.dataset.mobilePanel.split(/\s+/).includes(selected));
+      });
+      group.querySelectorAll('[data-mobile-section]').forEach((button) => {
+        button.setAttribute('aria-pressed', String(button.dataset.mobileSection === selected));
+      });
+    });
+  }
+
+  M.selectMobileSection = function (group, section) {
+    mobileSections.set(group, section);
+  };
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -168,6 +188,7 @@
     const oldBody = overlay.querySelector('.modal-body');
     const oldScroll = oldBody ? oldBody.scrollTop : null;
     overlay.innerHTML = M.views.overlay();
+    updateMobileSections(overlay);
     const newBody = overlay.querySelector('.modal-body');
     if (newBody && oldScroll) newBody.scrollTop = oldScroll;
     syncBodyClasses();
@@ -199,6 +220,8 @@
     const html = M.views[route.name] ? M.views[route.name](route) : M.views.plan(route);
     app.innerHTML = html;
     overlay.innerHTML = M.views.overlay();
+    updateMobileSections(app);
+    updateMobileSections(overlay);
     applyTheme();
     syncBodyClasses();
     if (changed && options.scrollTop !== false) window.scrollTo(0, 0);
@@ -1596,6 +1619,20 @@
   function onClick(event) {
     const target = event.target;
     if (!(target instanceof Element)) return;
+
+    const sectionButton = target.closest('[data-mobile-section]');
+    if (sectionButton) {
+      const group = sectionButton.closest('[data-mobile-group]');
+      if (group) {
+        event.preventDefault();
+        M.selectMobileSection(group.dataset.mobileGroup, sectionButton.dataset.mobileSection);
+        updateMobileSections(group.parentElement);
+        const modalBody = group.closest?.('.modal-body');
+        if (modalBody) modalBody.scrollTop = 0;
+        else if (window.matchMedia?.('(max-width: 980px)').matches) group.scrollIntoView?.({ block: 'start' });
+      }
+      return;
+    }
 
     const command = target.closest('[data-command]');
     if (command) {
