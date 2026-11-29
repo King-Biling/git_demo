@@ -169,7 +169,7 @@
   function dateStepper(iso) {
     return `<div class="date-stepper no-print">
       <button class="icon-btn" data-action="prev-date" aria-label="前一天">${icon('chevronLeft')}</button>
-      <span class="stepper-label">${M.formatMonthDay(iso)} · ${M.WEEKDAYS_CN[M.weekdayIndex(iso)]}</span>
+      <label class="plan-date-picker"><span>选择日期</span><input type="date" data-plan-date value="${a(iso)}" aria-label="选择计划日期"></label>
       <button class="icon-btn" data-action="next-date" aria-label="后一天">${icon('chevronRight')}</button>
     </div>`;
   }

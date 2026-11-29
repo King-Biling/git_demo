@@ -1316,6 +1316,15 @@
   function onChange(event) {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
+    if (target.matches('input[data-plan-date]')) {
+      const date = target.value;
+      if (S.route.name === 'plan' && /^\d{4}-\d{2}-\d{2}$/.test(date) && M.isoLocal(M.parseISO(date)) === date) {
+        go(`#/plan/${date}`);
+      } else if (S.route.name === 'plan') {
+        target.value = S.route.date;
+      }
+      return;
+    }
     if (target.matches('input[data-review-date]')) {
       const date = target.value;
       if (/^\d{4}-\d{2}-\d{2}$/.test(date) && M.isoLocal(M.parseISO(date)) === date) go(`#/review/${S.route.period}/${date}`);
