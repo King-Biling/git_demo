@@ -181,7 +181,7 @@
         <label>查看币种 <select data-finance-currency>${currencies.map((c) => `<option ${currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label></header>
       ${invalidEntryCount() ? `<p class="cloud-warning" role="alert">${invalidEntryCount()} 笔记录的格式无法识别，未计入统计；原始数据仍保留，请先导出完整备份。</p>` : ''}
       <div data-mobile-group="finance" data-mobile-default="overview">
-      ${M.views._helpers.mobileSectionNav([['overview', '总览'], ['entry', '记账'], ['records', '流水'], ['partner', '伙伴']])}
+      ${M.views._helpers.mobileSectionNav([['overview', '总览'], ['entry', '记账'], ['records', '流水'], ['accounts', '账户'], ['partner', '伙伴']])}
       <div data-mobile-panel="overview records partner">
       <nav class="review-tabs" aria-label="账本周期">${Object.entries(labels).map(([key, label]) => `<a href="#/finance/${key}/${route.anchor}" ${route.period === key ? 'aria-current="page"' : ''}>${label}回顾</a>`).join('')}</nav>
       <div class="range-shortcuts"><a href="#/finance/range/${stats.range.start}/${stats.range.end}" ${route.period === 'range' ? 'aria-current="page"' : ''}>自选时间段</a><a href="#/finance/all" ${route.period === 'all' ? 'aria-current="page"' : ''}>全部流水</a></div>
@@ -202,6 +202,7 @@
         <label>备注<input name="note" maxlength="120" placeholder="选填" value="${a(selected.note)}"></label>
         <div class="finance-form-actions"><button class="btn primary" type="submit">${saved ? '保存修改' : '保存记录'}</button>${saved ? '<button type="button" class="btn ghost" data-finance-cancel>取消编辑</button>' : ''}</div>
       </form><p role="status" data-finance-form-error></p></section>
+      <section class="finance-panel finance-accounts" data-mobile-panel="accounts"><h2>账户与储蓄</h2><p>记录你实际拿在手里的钱：日常可用多少，储蓄多少。它按币种分开记账，不会真的转账，也不会把过去的流水自动归到某个账户。</p><div data-accounts-host><p class="finance-stat">正在读取账户…</p></div></section>
       <section class="finance-panel" data-mobile-panel="records"><div class="section-head"><h2>流水</h2><button type="button" class="text-btn" data-finance-export ${stats.rows.length ? '' : 'disabled'}>导出当前范围</button></div><div class="finance-filters"><label>类型<select data-finance-filter-type><option value="all" ${filters.type === 'all' ? 'selected' : ''}>全部收支</option><option value="expense" ${filters.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${filters.type === 'income' ? 'selected' : ''}>收入</option></select></label><label>查找<input type="search" data-finance-filter-query value="${a(filters.query)}" placeholder="分类、备注或日期"></label></div>${filters.category ? `<p class="finance-stat">分类：${h(filters.category)} <button type="button" class="text-btn" data-finance-category-clear>清除</button></p>` : ''}<p class="finance-stat">筛选只影响流水列表；统计和导出按所选时间段和币种计算。<span data-finance-count></span></p><div data-finance-records>${rows || '<p>这个周期还没有记录。</p>'}</div><p data-finance-no-match hidden>没有符合条件的流水。</p></section>
       <section class="finance-panel finance-ai" data-mobile-panel="partner"><h2>和回顾伙伴聊聊账本</h2><p>分析仅使用当前周期和所选币种的汇总数据。</p><div data-finance-analysis role="status" aria-live="polite">${h(cached || (stats.occurredCount ? '正在准备分析…' : '本周期还没有记录，你也可以先和我聊聊。'))}</div>
         <button class="btn ghost small" type="button" data-finance-analyze ${stats.occurredCount ? '' : 'disabled'}>重新分析</button><div data-finance-thread aria-live="polite">${(conversations.get(cacheKey) || []).map((message) => `<p>${message.role === 'user' ? '你' : '回顾伙伴'}：${h(message.content)}</p>`).join('')}</div>
@@ -296,6 +297,10 @@
     if (route.name !== 'finance') { editing = null; return; }
     syncFilterScope();
     applyFilters();
+    if (M.mountFinanceAccountsLive) {
+      const host = document.querySelector('[data-accounts-host]');
+      if (host) M.mountFinanceAccountsLive(host, { currency });
+    }
     if (M.state.demo) return;
     const stats = summarize(route);
     if (stats.occurredCount && !analysis.has(currentKey(route, stats))) {

@@ -105,6 +105,87 @@
       return request(path, { ...options, headers: { ...(options.headers || {}), Authorization: `Bearer ${renewed}` } });
     }
   }
+  // Finance account calls talk to the morrow_finance_* RPCs. They must keep the
+  // server's own rejection text, because the account UI has to tell an empty book
+  // apart from an unreadable one, and a refused write apart from a lost response.
+  const financeMessages = {
+    'insufficient balance': '可用余额不足，这笔转账没有记入。',
+    'insufficient balance for reversal': '要冲正的金额已经不在对应账户里，暂时无法更正。',
+    'account already exists': '这个币种的账户已经启用过。',
+    'account not found': '还没有启用这个币种的账户。',
+    'operation id already used': '这个操作编号已经用在另一笔记录上。',
+    'already reversed': '这笔记录已经更正过了。',
+    'date outside tracked period': '这个日期不在开始跟踪之后，也不在未来。',
+    'transfer date must be today': '账户之间的转移只能记录为今天。',
+    'reversal date must be today': '更正只能记录为今天。',
+    'current operation must use current cycle': '今天的新记录必须归入当前这一轮。',
+    'select cycle for historical boundary date': '这一天有多个周期边界，请先选择归属。',
+    'cycle does not match date': '这一轮和所选日期不匹配。',
+    'authentication required': '请先登录账号。',
+    'invalid opening': '起始余额或时区不正确。',
+    'invalid operation': '提交的内容不符合账户规则。',
+    'invalid transfer': '转账信息不完整。',
+    'invalid transaction': '这条记录缺少分类。',
+    'invalid backup': '备份文件无法识别。',
+    'invalid backup account': '备份里的账户信息不完整。',
+    'invalid backup opening': '备份里的起始余额不正确。',
+    'invalid backup cycle': '备份里的周期信息不正确。',
+    'invalid backup event': '备份里的流水格式不正确。',
+    'invalid backup cycle membership': '备份里的周期归属和日期不一致。',
+    'invalid backup transfer': '备份里有一笔转账不成立。',
+    'invalid backup reversal': '备份里有一条更正不成立。',
+    'invalid backup reversal balance': '备份里有一条更正后的余额不成立。',
+    'invalid backup transaction': '备份里有一条收支记录不成立。',
+    'backup balance mismatch': '备份里的余额和流水对不上。',
+    'backup cycle opening balance mismatch': '备份里的周期起始余额和流水对不上。',
+    'invalid cycle order': '备份里的周期顺序不正确。',
+    'invalid cycle boundary': '备份里的周期边界不正确。',
+    'missing cycle': '备份里缺少周期记录。',
+    'backup too large': '备份内容超出可恢复的规模。',
+    'balance too large': '金额超出可记录的范围。'
+  };
+  function financeMessage(status, body) {
+    const text = body && typeof body.message === 'string' ? body.message : '';
+    if (financeMessages[text]) return financeMessages[text];
+    if (status === 401) return '登录已失效，请重新登录后再试。';
+    if (status === 403 || (body && body.code === '42501')) return '当前账号没有操作账户的权限。';
+    if (status === 404 || (body && ['PGRST202', '42883', '42P01'].includes(body.code))) return '账户功能还没有在云端启用。';
+    if (status === 429) return '操作过于频繁，请稍后再试。';
+    if (text) return '账户操作没有完成：' + text.slice(0, 120);
+    return '账户操作没有完成，请稍后重试。';
+  }
+  async function financeRpcRequest(path, options = {}) {
+    if (!session || !session.user) throw new Error('请先登录账号。');
+    const send = async token => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20000);
+      try {
+        return await fetch(BASE + path, {
+          method: options.method || 'POST', cache: 'no-store', signal: controller.signal,
+          headers: { apikey: PUBLIC_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: options.body
+        });
+      } finally { clearTimeout(timer); }
+    };
+    const owner = session.user.id;
+    let response;
+    try { response = await send(await refresh()); }
+    catch { const error = new Error('网络中断，无法确认这次操作是否已经记入。请先核实账户。'); error.offline = true; throw error; }
+    if (response.status === 401 && session && session.user && session.user.id === owner) {
+      try { response = await send(await refresh(true)); }
+      catch { const error = new Error('网络中断，无法确认这次操作是否已经记入。请先核实账户。'); error.offline = true; throw error; }
+    }
+    let body = null;
+    try { body = await response.json(); } catch { /* empty or non-JSON body */ }
+    if (response.ok) return body;
+    const error = new Error(financeMessage(response.status, body));
+    error.status = response.status;
+    error.code = body && body.code;
+    // A 4xx response proves the server rejected the write, so nothing was stored.
+    // Anything else (5xx, lost connection) is unknown and must be verified first.
+    error.definitive = response.status >= 400 && response.status < 500;
+    throw error;
+  }
   function isHostedWeb() { return Boolean(window.location && window.location.pathname?.startsWith('/functions/v1/morrow-web')); }
   function hasLocalServer() {
     return M.storage?.mode === 'server' || (M.storage?.mode === 'cloud' && localMode === 'server');
@@ -371,7 +452,7 @@
     forgetSession(); state.phase = 'signed_out'; state.email = ''; setStatus('local');
     const previous = localSnapshot; localSnapshot = null; return previous;
   }
-  M.cloud = { state, signIn, open, initialize, restore, logout, save, sync, pull, startPolling, prepareCache, remoteRead, reviewRequest, aiRequest, useRemoteReview, configureMobileAI, clearHostedSession, isHostedWeb, hasLocalServer, accountId, cacheKey, equivalent, recoveries, mergeDocuments, prepareMerge, acceptRemote, previousMode: () => localMode };
+  M.cloud = { state, signIn, open, initialize, restore, logout, save, sync, pull, startPolling, prepareCache, remoteRead, reviewRequest, aiRequest, useRemoteReview, configureMobileAI, clearHostedSession, isHostedWeb, hasLocalServer, accountId, cacheKey, equivalent, recoveries, mergeDocuments, prepareMerge, acceptRemote, financeRpcRequest, previousMode: () => localMode };
   window.addEventListener('online', () => { if (state.phase === 'active' && state.status !== 'conflict') sync().then(() => pull()); });
   window.addEventListener('storage', (event) => {
     if (event.key !== SESSION_KEY || !session || !event.newValue) return;
