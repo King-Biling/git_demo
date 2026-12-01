@@ -93,8 +93,10 @@
     const range = periodRange(route);
     const rows = entries().filter((entry) => entry.currency === currency && entry.date >= range.start && entry.date <= range.end)
       .sort((x, y) => y.date.localeCompare(x.date) || String(y.createdAt).localeCompare(String(x.createdAt)));
-    const expenses = rows.filter((item) => item.type === 'expense');
-    const income = rows.filter((item) => item.type === 'income').reduce((sum, item) => sum + item.cents, 0);
+    const today = M.todayISO();
+    const occurred = rows.filter((item) => item.date <= today);
+    const expenses = occurred.filter((item) => item.type === 'expense');
+    const income = occurred.filter((item) => item.type === 'income').reduce((sum, item) => sum + item.cents, 0);
     const expense = expenses.reduce((sum, item) => sum + item.cents, 0);
     const amounts = expenses.map((item) => item.cents).sort((x, y) => x - y);
     const middle = Math.floor(amounts.length / 2);
@@ -110,7 +112,6 @@
     const previous = route.period === 'all' ? null : route.period === 'range'
       ? { start: range.previous, end: range.previousEnd }
       : M.reviewPeriod(route.period, range.previous);
-    const today = M.todayISO();
     const observedEnd = range.end < today ? range.end : M.addDays(today, -1);
     const canCompare = Boolean(previous) && observedEnd >= range.start;
     const comparisonDays = canCompare ? Math.min(M.diffDays(range.start, observedEnd) + 1, M.diffDays(previous.start, previous.end) + 1) : 0;
@@ -120,7 +121,7 @@
     const previousRows = previous ? entries().filter((item) => item.currency === currency && item.date >= previous.start && item.date <= previousEnd) : [];
     const currentExpense = currentComparable.filter((item) => item.type === 'expense').reduce((sum, item) => sum + item.cents, 0);
     const previousExpense = previousRows.filter((item) => item.type === 'expense').reduce((sum, item) => sum + item.cents, 0);
-    return { range, rows, income, expense, median, expenseCount: expenses.length, futureCount: rows.filter((item) => item.date > today).length, categories: [...categories].sort((x, y) => y[1] - x[1]), timeline: [...timeline].sort((x, y) => x[0].localeCompare(y[0])), activeDays: new Set(rows.map((item) => item.date)).size, comparison: { canCompare, start: range.start, end: comparisonEnd, previousStart: previous?.start, previousEnd, currentCount: currentComparable.length, previousCount: previousRows.length, currentExpense, previousExpense } };
+    return { range, rows, occurredCount: occurred.length, income, expense, median, expenseCount: expenses.length, futureCount: rows.filter((item) => item.date > today).length, categories: [...categories].sort((x, y) => y[1] - x[1]), timeline: [...timeline].sort((x, y) => x[0].localeCompare(y[0])), activeDays: new Set(occurred.map((item) => item.date)).size, comparison: { canCompare, start: range.start, end: comparisonEnd, previousStart: previous?.start, previousEnd, currentCount: currentComparable.length, previousCount: previousRows.length, currentExpense, previousExpense } };
   }
   function chartRows(items, total, max = Math.max(...items.map((item) => item[1]), 1), selectable = false) {
     return items.map(([name, cents]) => `<div class="finance-chart-row">${selectable ? `<button type="button" class="text-btn finance-chart-category" data-finance-category="${a(name)}" aria-label="查看${a(name)}的流水">${h(name)}</button>` : `<span>${h(name)}</span>`}<i><b style="width:${Math.max(0, Math.min(100, cents / max * 100))}%"></b></i><strong>${h(money(cents))}</strong>${total ? `<small>${(100 * cents / total).toFixed(1)}%</small>` : ''}</div>`).join('');
@@ -130,7 +131,7 @@
     const budget = budgetSummary(route);
     return [
       `财务账本周期：${route.period}，${stats.range.start} 至 ${stats.range.end}；币种 ${currency}。`,
-      stats.rows.length ? `收入 ${money(stats.income)}，支出 ${money(stats.expense)}，净收支 ${money(stats.income - stats.expense)}；共 ${stats.rows.length} 笔，${stats.activeDays} 天有记录。` : '该周期尚无账本记录，无法计算收支或判断消费情况。',
+      stats.occurredCount ? `收入 ${money(stats.income)}，支出 ${money(stats.expense)}，净收支 ${money(stats.income - stats.expense)}；共 ${stats.occurredCount} 笔，${stats.activeDays} 天有记录。` : '该周期尚无账本记录，无法计算收支或判断消费情况。',
       `单笔支出中位数：${stats.median === null ? '没有支出记录' : money(stats.median)}，样本 ${stats.expenseCount} 笔。`,
       `支出分类：${stats.categories.slice(0, 20).map(([name, value]) => `${name} ${money(value)}（${(value / stats.expense * 100).toFixed(1)}%）`).join('；') || '没有支出记录'}${stats.categories.length > 20 ? `；另有 ${stats.categories.length - 20} 个分类` : ''}。`,
       `支出时间分布：${stats.timeline.map(([date, value]) => `${date} ${money(value)}`).join('；') || '没有支出记录'}。`,
@@ -154,7 +155,18 @@
       ? `${comparison.start} 至 ${comparison.end} 的已记支出 ${money(comparison.currentExpense)}，${comparison.previousStart} 至 ${comparison.previousEnd} 为 ${money(comparison.previousExpense)}。${comparison.previousExpense ? `变化 ${((comparison.currentExpense - comparison.previousExpense) / comparison.previousExpense * 100).toFixed(1)}%。` : '上一周期无已记支出，暂不计算百分比。'}`
       : route.period === 'all' ? '全部记录没有前一个比较周期，可选择时间段后比较。' : '两个比较范围均有记录后显示变化。';
     const comparisonBars = comparison.canCompare && comparison.currentCount && comparison.previousCount ? chartRows([[`本期 ${comparison.start} — ${comparison.end}`, comparison.currentExpense], [`前期 ${comparison.previousStart} — ${comparison.previousEnd}`, comparison.previousExpense]], 0) : '';
-    const rows = stats.rows.map((item) => `<div class="finance-row" data-finance-record data-record-type="${a(item.type)}" data-record-category="${a(item.category)}" data-record-search="${a([item.category, item.note || '', item.date].join(' ').toLocaleLowerCase())}"><div><strong>${h(item.category)}</strong><small>${h(item.date)}${item.date > M.todayISO() ? ' · 未来日期' : ''}${item.note ? ' · ' + h(item.note) : ''}</small></div><b class="${item.type === 'income' ? 'finance-income' : ''}">${item.type === 'income' ? '+' : '−'}${h(money(item.cents))}</b><button type="button" class="text-btn" data-finance-edit="${a(item.id)}">编辑</button><button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></div>`).join('');
+    const renderRow = (item) => `<div class="finance-row" data-finance-record data-record-type="${a(item.type)}" data-record-category="${a(item.category)}" data-record-search="${a([item.category, item.note || '', item.date].join(' ').toLocaleLowerCase())}"><div><strong>${h(item.category)}</strong><small>${h(item.date)}${item.date > M.todayISO() ? ' · 未来日期' : ''}${item.note ? ' · ' + h(item.note) : ''}</small></div><b class="${item.type === 'income' ? 'finance-income' : ''}">${item.type === 'income' ? '+' : '−'}${h(money(item.cents))}</b><button type="button" class="text-btn" data-finance-edit="${a(item.id)}">编辑</button><button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></div>`;
+    const byDate = new Map();
+    for (const item of stats.rows) {
+      if (!byDate.has(item.date)) byDate.set(item.date, []);
+      byDate.get(item.date).push(item);
+    }
+    const rows = [...byDate].map(([date, items]) => {
+      const income = items.filter(item => item.type === 'income').reduce((sum, item) => sum + item.cents, 0);
+      const expense = items.filter(item => item.type === 'expense').reduce((sum, item) => sum + item.cents, 0);
+      const label = date > M.todayISO() ? '未来记录' : '当天全部流水';
+      return `<section class="finance-day" data-finance-day><div class="finance-day-heading"><strong>${h(date)}</strong><small>${label} · 收入 ${h(money(income))} · 支出 ${h(money(expense))}</small></div>${items.map(renderRow).join('')}</section>`;
+    }).join('');
     const span = M.diffDays(stats.range.start, stats.range.end) + 1;
     const bucketLabel = span > 730 ? '按年' : span > 90 ? '按月' : '按有支出记录的日期';
     const navigation = route.period === 'range'
@@ -175,8 +187,8 @@
       <div class="range-shortcuts"><a href="#/finance/range/${stats.range.start}/${stats.range.end}" ${route.period === 'range' ? 'aria-current="page"' : ''}>自选时间段</a><a href="#/finance/all" ${route.period === 'all' ? 'aria-current="page"' : ''}>全部流水</a></div>
       ${navigation}</div>
       <div data-mobile-panel="overview">
-      <div class="finance-metrics"><div><span>已记支出</span><strong>${stats.rows.length ? h(money(stats.expense)) : '—'}</strong></div><div><span>已记收入</span><strong>${stats.rows.length ? h(money(stats.income)) : '—'}</strong></div><div><span>已记净收支</span><strong>${stats.rows.length ? h(money(stats.income - stats.expense)) : '—'}</strong></div><div><span>记录</span><strong>${stats.rows.length} 笔</strong><small>${stats.activeDays} 天有记录</small></div></div>
-      ${stats.futureCount ? `<p class="finance-stat">其中 ${stats.futureCount} 笔属于未来日期，已计入已录入金额。</p>` : ''}
+      <div class="finance-metrics"><div><span>已记支出</span><strong>${stats.occurredCount ? h(money(stats.expense)) : '—'}</strong></div><div><span>已记收入</span><strong>${stats.occurredCount ? h(money(stats.income)) : '—'}</strong></div><div><span>已记净收支</span><strong>${stats.occurredCount ? h(money(stats.income - stats.expense)) : '—'}</strong></div><div><span>已发生记录</span><strong>${stats.occurredCount} 笔</strong><small>${stats.activeDays} 天有记录</small></div></div>
+      ${stats.futureCount ? `<p class="finance-stat">其中 ${stats.futureCount} 笔属于未来日期，未计入已发生收支统计。</p>` : ''}
       ${budgetPanel(route)}
       <div class="finance-grid"><section class="finance-panel"><h2>支出分类</h2><p>占已记录支出的比例</p>${bars || '<p>当前周期还没有支出。</p>'}</section><section class="finance-panel"><h2>支出节奏</h2><p>${bucketLabel}汇总</p>${timeline || '<p>当前周期还没有支出。</p>'}</section></div>
       <p class="finance-stat">单笔支出中位数 ${stats.median === null ? '暂无数据' : h(money(stats.median))} · 样本 ${stats.expenseCount} 笔支出。未记录的日期不能视为零消费。</p>
@@ -191,8 +203,8 @@
         <div class="finance-form-actions"><button class="btn primary" type="submit">${saved ? '保存修改' : '保存记录'}</button>${saved ? '<button type="button" class="btn ghost" data-finance-cancel>取消编辑</button>' : ''}</div>
       </form><p role="status" data-finance-form-error></p></section>
       <section class="finance-panel" data-mobile-panel="records"><div class="section-head"><h2>流水</h2><button type="button" class="text-btn" data-finance-export ${stats.rows.length ? '' : 'disabled'}>导出当前范围</button></div><div class="finance-filters"><label>类型<select data-finance-filter-type><option value="all" ${filters.type === 'all' ? 'selected' : ''}>全部收支</option><option value="expense" ${filters.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${filters.type === 'income' ? 'selected' : ''}>收入</option></select></label><label>查找<input type="search" data-finance-filter-query value="${a(filters.query)}" placeholder="分类、备注或日期"></label></div>${filters.category ? `<p class="finance-stat">分类：${h(filters.category)} <button type="button" class="text-btn" data-finance-category-clear>清除</button></p>` : ''}<p class="finance-stat">筛选只影响流水列表；统计和导出按所选时间段和币种计算。<span data-finance-count></span></p><div data-finance-records>${rows || '<p>这个周期还没有记录。</p>'}</div><p data-finance-no-match hidden>没有符合条件的流水。</p></section>
-      <section class="finance-panel finance-ai" data-mobile-panel="partner"><h2>和回顾伙伴聊聊账本</h2><p>分析仅使用当前周期和所选币种的汇总数据。</p><div data-finance-analysis role="status" aria-live="polite">${h(cached || (stats.rows.length ? '正在准备分析…' : '本周期还没有记录，你也可以先和我聊聊。'))}</div>
-        <button class="btn ghost small" type="button" data-finance-analyze ${stats.rows.length ? '' : 'disabled'}>重新分析</button><div data-finance-thread aria-live="polite">${(conversations.get(cacheKey) || []).map((message) => `<p>${message.role === 'user' ? '你' : '回顾伙伴'}：${h(message.content)}</p>`).join('')}</div>
+      <section class="finance-panel finance-ai" data-mobile-panel="partner"><h2>和回顾伙伴聊聊账本</h2><p>分析仅使用当前周期和所选币种的汇总数据。</p><div data-finance-analysis role="status" aria-live="polite">${h(cached || (stats.occurredCount ? '正在准备分析…' : '本周期还没有记录，你也可以先和我聊聊。'))}</div>
+        <button class="btn ghost small" type="button" data-finance-analyze ${stats.occurredCount ? '' : 'disabled'}>重新分析</button><div data-finance-thread aria-live="polite">${(conversations.get(cacheKey) || []).map((message) => `<p>${message.role === 'user' ? '你' : '回顾伙伴'}：${h(message.content)}</p>`).join('')}</div>
         <form data-finance-chat class="finance-chat"><label>想聊什么<input name="question" maxlength="1000" placeholder="例如：我可以怎样调整支出？"></label><button class="btn primary" type="submit" ${M.state.demo ? 'disabled' : ''}>发送</button></form>
       </section></div></section>`;
     return M.views._helpers.shell(content, route);
@@ -211,6 +223,9 @@
       row.hidden = !show;
       if (show) visible++;
     }
+    for (const group of document.querySelectorAll('[data-finance-day]')) {
+      group.hidden = ![...group.querySelectorAll('[data-finance-record]')].some(row => !row.hidden);
+    }
     const count = document.querySelector('[data-finance-count]');
     if (count) count.textContent = ` 显示 ${visible} / ${rows.length} 笔。`;
     const empty = document.querySelector('[data-finance-no-match]');
@@ -221,7 +236,7 @@
     if (running || preparing || M.state.demo || M.state.route.name !== 'finance') return false;
     const route = { ...M.state.route };
     const stats = summarize(route);
-    if (automatic && !stats.rows.length) return false;
+    if (automatic && !stats.occurredCount) return false;
     const owner = M.cloud?.accountId?.() || '';
     let config;
     preparing = true;
@@ -283,7 +298,7 @@
     applyFilters();
     if (M.state.demo) return;
     const stats = summarize(route);
-    if (stats.rows.length && !analysis.has(currentKey(route, stats))) {
+    if (stats.occurredCount && !analysis.has(currentKey(route, stats))) {
       timer = setTimeout(() => ask(prompts[route.period], true), 1000);
     }
   };
