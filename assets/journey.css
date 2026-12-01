@@ -486,41 +486,49 @@ button.journey-step:hover { border-color: var(--journey-color); transform: trans
 .history-review-row > div { display: grid; gap: 4px; }
 .history-review-row span { color: var(--muted); font-size: 13px; }
 .history-review-row p { min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.6; }
-.mobile-section-nav { display: none; }
+.mobile-section-nav {
+  display: none;
+  position: sticky;
+  top: calc(60px + env(safe-area-inset-top));
+  z-index: 12;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 4px;
+  width: 100%;
+  margin: 0 0 20px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.mobile-section-nav button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 3px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  font: 500 14px var(--font-ui);
+  cursor: pointer;
+}
+.mobile-section-nav button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--red) 11%, var(--paper));
+  color: var(--red);
+  font-weight: 700;
+}
+/* The same section switcher, on a wide screen, for the pages that would
+   otherwise become one very long column. */
+@media (min-width: 981px) {
+  [data-mobile-group="finance"] .mobile-section-nav,
+  [data-mobile-group="review"] .mobile-section-nav { display: grid; top: 10px; margin-bottom: 22px; }
+  [data-mobile-group="finance"] .mobile-panel-inactive,
+  [data-mobile-group="review"] .mobile-panel-inactive { display: none !important; }
+}
 
 @media (max-width: 980px), (max-width: 1366px) and (pointer: coarse) {
   .plan-date-picker input { min-height: 40px; font-size: 16px; }
-  .mobile-section-nav {
-    position: sticky;
-    top: calc(60px + env(safe-area-inset-top));
-    z-index: 12;
-    display: grid;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
-    gap: 4px;
-    width: 100%;
-    margin: 0 0 20px;
-    padding: 5px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--paper);
-  }
-  .mobile-section-nav button {
-    min-width: 0;
-    min-height: 44px;
-    padding: 8px 3px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--ink-2);
-    font: 500 14px var(--font-ui);
-    cursor: pointer;
-  }
-  .mobile-section-nav button[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--red) 11%, var(--paper));
-    color: var(--red);
-    font-weight: 700;
-  }
+  .mobile-section-nav { display: grid; }
   .mobile-panel-inactive { display: none !important; }
   [data-mobile-group="today"][data-mobile-active="journey"] .today-grid,
   [data-mobile-group="today"][data-mobile-active="details"] .today-main { display: none; }

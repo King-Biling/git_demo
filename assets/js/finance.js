@@ -181,12 +181,13 @@
     return items.map(([name, cents], index) => `<div class="finance-chart-row">${selectable ? `<button type="button" class="text-btn finance-chart-category" data-finance-category="${a(name)}" aria-label="查看${a(name)}的流水"><i class="finance-chart-dot" style="background:var(--chart-${(index % 8) + 1})"></i>${h(name)}</button>` : `<span><i class="finance-chart-dot" style="background:var(--chart-${(index % 8) + 1})"></i>${h(name)}</span>`}<i class="finance-chart-track"><b style="width:${Math.max(0, Math.min(100, cents / max * 100))}%;background:var(--chart-${(index % 8) + 1})"></b></i><strong>${h(money(cents))}</strong>${total ? `<small>${(100 * cents / total).toFixed(1)}%</small>` : ''}</div>`).join('');
   }
   // A ring for the category mix. Small slices are folded into 其他 so the ring
-  // stays readable and the legend never turns into a wall of text.
+  // stays readable and the legend never turns into a wall of text. Every real
+  // slice is a button that filters the flow for that category.
   function donutChart(categories, total) {
     if (!total) return '';
     const top = categories.slice(0, 6);
     const rest = categories.slice(6).reduce((sum, item) => sum + item[1], 0);
-    const slices = rest ? [...top, ['其他', rest]] : top;
+    const slices = rest ? [...top, ['其他', rest, true]] : top.map(([name, cents]) => [name, cents, false]);
     let cursor = 0;
     const stops = slices.map(([name, cents], index) => {
       const from = cursor / total * 100;
@@ -195,21 +196,32 @@
       return `var(--chart-${(index % 8) + 1}) ${from.toFixed(2)}% ${to.toFixed(2)}%`;
     });
     if (cursor < total) stops.push(`var(--paper-3) ${(cursor / total * 100).toFixed(2)}% 100%`);
-    const legend = slices.map(([name, cents], index) => `<li><i style="background:var(--chart-${(index % 8) + 1})"></i><span>${h(name)}</span><b>${(100 * cents / total).toFixed(1)}%</b><small>${h(money(cents))}</small></li>`).join('');
+    const legend = slices.map(([name, cents, synthetic], index) => `<li>${synthetic
+      ? `<span><i style="background:var(--chart-${(index % 8) + 1})"></i>${h(name)}</span>`
+      : `<button type="button" class="text-btn" data-finance-category="${a(name)}"><i style="background:var(--chart-${(index % 8) + 1})"></i>${h(name)}</button>`}<b>${(100 * cents / total).toFixed(1)}%</b><small>${h(money(cents))}</small></li>`).join('');
     return `<div class="finance-donut-wrap"><div class="finance-donut" style="background:conic-gradient(${stops.join(',')})" role="img" aria-label="支出分类占比"><span><b>${h(money(total))}</b><small>已记支出</small></span></div><ul class="finance-donut-legend">${legend}</ul></div>`;
   }
-  // Bars for the spending rhythm. Labels are thinned out on long ranges so the
-  // axis never becomes an unreadable smear on a phone.
-  function trendChart(items, emptyText) {
+  function compactMoney(cents) {
+    const value = cents / 100;
+    if (value >= 10000) return '¥' + (value / 10000).toFixed(value >= 100000 ? 0 : 1) + '万';
+    if (value >= 1000) return '¥' + Math.round(value).toLocaleString('zh-CN');
+    if (Number.isInteger(value)) return '¥' + value;
+    return '¥' + value.toFixed(1);
+  }
+  // Bars for the spending rhythm. Each bar links to the period it belongs to, so
+  // a spike is one click away from the entries behind it. Labels thin out on long
+  // ranges so the axis never becomes an unreadable smear on a phone.
+  function trendChart(items, emptyText, hrefOf) {
     if (!items.length) return `<p class="finance-empty">${h(emptyText)}</p>`;
     const max = Math.max(...items.map((item) => item[1]), 1);
     const step = Math.max(1, Math.ceil(items.length / 12));
+    const dense = items.length > 16;
     const bars = items.map(([label, cents], index) => {
       const height = Math.max(2, cents / max * 100);
       const showLabel = index % step === 0 || index === items.length - 1;
-      return `<div class="finance-trend-bar" title="${a(label)} ${a(money(cents))}"><i style="height:${height.toFixed(1)}%"></i>${showLabel ? `<small>${h(label.length > 5 ? label.slice(5) : label)}</small>` : '<small aria-hidden="true"></small>'}</div>`;
+      return `<a class="finance-trend-bar" href="${a(hrefOf(label))}" title="${a(`${label} ${money(cents)}`)}" aria-label="${a(`${label} 支出 ${money(cents)}，点击查看`)}"><span class="finance-trend-value${dense ? ' is-hidden' : ''}">${h(compactMoney(cents))}</span><i style="height:${height.toFixed(1)}%"></i><small>${showLabel ? h(label.length > 5 ? label.slice(5) : label) : ''}</small></a>`;
     }).join('');
-    return `<div class="finance-trend" role="img" aria-label="支出节奏">${bars}</div>`;
+    return `<div class="finance-trend" aria-label="支出节奏，点柱子查看对应日期的流水">${bars}</div>`;
   }
   function context(route, stats) {
     const comparison = stats.comparison;
@@ -271,7 +283,8 @@
     const presets = categoryPresets();
     const categoryNames = categoryOptions(currency);
     const ring = donutChart(stats.categories, stats.expense);
-    const trend = trendChart(stats.timeline, '当前周期还没有支出。');
+    const bucketHref = (label) => label.length === 4 ? `#/finance/year/${label}-01-01` : label.length === 7 ? `#/finance/month/${label}-01` : `#/finance/day/${label}`;
+    const trend = trendChart(stats.timeline, '当前周期还没有支出。', bucketHref);
     const accountRows = entries().filter((item) => item.currency === currency && (item.type === 'transfer' || accountOf(item) === 'savings'))
       .sort((x, y) => y.date.localeCompare(x.date) || String(y.createdAt).localeCompare(String(x.createdAt))).slice(0, 12);
     const content = `<section class="finance-page">
@@ -294,8 +307,8 @@
         <label>转账金额<input name="amount" inputmode="decimal" placeholder="0.00" required></label>
         <label>备注<input name="note" maxlength="60" placeholder="选填"></label>
         <div class="finance-transfer-actions">
-          <button class="btn primary small" type="submit" name="direction" value="to_savings">存入储蓄</button>
-          <button class="btn ghost small" type="submit" name="direction" value="from_savings">从储蓄取回</button>
+          <button class="btn primary small" type="submit" data-finance-direction="to_savings">存入储蓄</button>
+          <button class="btn ghost small" type="submit" data-finance-direction="from_savings">从储蓄取回</button>
         </div>
         <p role="status" data-finance-transfer-error></p>
       </form>
@@ -312,10 +325,12 @@
         <label>金额<input name="amount" type="text" inputmode="decimal" required placeholder="0.00" value="${selected.cents ? a((selected.cents / 100).toFixed(2)) : ''}"></label>
         <label>币种<select name="currency">${currencies.map((c) => `<option ${selected.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <label>日期<input name="date" type="date" required value="${a(selected.date)}"></label>
-        <label>分类<input name="category" required maxlength="32" list="finance-categories" placeholder="餐饮、工资…" value="${a(selected.category)}"></label><datalist id="finance-categories">${categoryNames.map(name => `<option value="${a(name)}"></option>`).join('')}</datalist>
         <label>备注<input name="note" maxlength="120" placeholder="选填" value="${a(selected.note)}"></label>
-        <div class="finance-form-actions"><button class="btn primary" type="submit">${saved ? '保存修改' : '保存记录'}</button><button class="btn ghost" type="button" data-finance-category-save>把填的分类存为预设</button>${saved ? '<button type="button" class="btn ghost" data-finance-cancel>取消编辑</button>' : ''}</div>
+        <div class="finance-field-wide"><span class="finance-field-label">分类</span><input name="category" required maxlength="32" list="finance-categories" placeholder="点下面的分类，或直接输入新分类" value="${a(selected.category)}"><div class="finance-chip-row">${categoryNames.map(name => `<button type="button" class="finance-chip${selected.category === name ? ' is-active' : ''}" data-finance-pick="${a(name)}">${h(name)}</button>`).join('')}</div></div>
+        <datalist id="finance-categories">${categoryNames.map(name => `<option value="${a(name)}"></option>`).join('')}</datalist>
+        <div class="finance-form-actions"><button class="btn primary" type="submit">${saved ? '保存修改' : '保存记录'}</button>${saved ? '<button type="button" class="btn ghost" data-finance-cancel>取消编辑</button>' : ''}</div>
       </form><p role="status" data-finance-form-error></p>
+      <p class="finance-stat">新分类保存时会自动加入预设，下次直接点选。</p>
       <details class="finance-category-manager"><summary>分类管理 · ${presets.length} 个预设</summary>
         <form data-finance-category-form class="finance-form"><label>新分类<input name="name" maxlength="32" required placeholder="例如 咖啡"></label><button class="btn primary small" type="submit">添加</button></form>
         <ul class="finance-category-list">${presets.length ? presets.map((name) => `<li><span>${h(name)}</span><button type="button" class="text-btn" data-finance-category-rename="${a(name)}">改名</button><button type="button" class="text-btn" data-finance-category-delete="${a(name)}">删除</button></li>`).join('') : '<li class="finance-empty">还没有预设分类。</li>'}</ul>
@@ -461,6 +476,15 @@
       M.showToast?.(`已把「${name}」存为预设分类。`);
       return;
     }
+    const pick = event.target.closest('[data-finance-pick]');
+    if (pick?.hasAttribute('data-finance-pick') && M.state.route.name === 'finance') {
+      const input = document.querySelector('[data-finance-form] [name="category"]');
+      if (!input) return;
+      input.value = pick.dataset.financePick;
+      for (const chip of document.querySelectorAll('[data-finance-pick]')) chip.classList.toggle('is-active', chip === pick);
+      input.focus();
+      return;
+    }
     const renameCategory = event.target.closest('[data-finance-category-rename]');
     if (renameCategory?.hasAttribute('data-finance-category-rename') && M.state.route.name === 'finance') {
       const from = renameCategory.dataset.financeCategoryRename;
@@ -534,7 +558,10 @@
       const error = form.querySelector('[data-finance-transfer-error]');
       const values = new FormData(form);
       const cents = parseCents(values.get('amount'));
-      const direction = values.get('direction') === 'from_savings' ? 'from_savings' : 'to_savings';
+      // A submit button is not part of FormData, so the direction has to come
+      // from the button that was actually pressed.
+      const pressed = event.submitter && event.submitter.dataset ? event.submitter.dataset.financeDirection : '';
+      const direction = pressed === 'from_savings' ? 'from_savings' : 'to_savings';
       const note = String(values.get('note') || '').trim().slice(0, 60);
       if (invalidLedger()) { error.textContent = '账本数据格式无法识别，请先导出完整备份。'; return; }
       if (cents === null) { error.textContent = '请输入大于零、最多两位小数的金额。'; return; }
@@ -642,6 +669,9 @@
       return;
     }
     M.state.data.finance.entries[id] = { id, type: kind, account, cents, currency: unit, date, category, note: String(values.get('note')).trim(), createdAt: old?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
+    // A category the user actually used becomes a preset, so the next entry is a
+    // single tap instead of typing it again.
+    if (!categoryPresets().includes(category)) saveCategories([...categoryPresets(), category]);
     editing = null;
     currency = unit;
     const range = periodRange(M.state.route);

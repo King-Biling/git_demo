@@ -3862,16 +3862,25 @@ html[data-theme="night"] .goal-field > span i {
 .finance-donut > span b { font-family: var(--font-serif); font-size: 17px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .finance-donut > span small { color: var(--faint); font-size: 10px; letter-spacing: 0.06em; }
 .finance-donut-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; min-width: 0; }
-.finance-donut-legend li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; font-size: 13px; }
-.finance-donut-legend li i { width: 8px; height: 8px; border-radius: 50%; }
-.finance-donut-legend li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.finance-donut-legend li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; font-size: 13px; }
+.finance-donut-legend li > span, .finance-donut-legend li > button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.finance-donut-legend li > button { display: flex; align-items: center; }
+.finance-donut-legend li i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; flex: 0 0 auto; }
 .finance-donut-legend li b { font-weight: 500; font-variant-numeric: tabular-nums; }
-.finance-donut-legend li small { color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.finance-donut-legend li small { color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; min-width: 62px; text-align: right; }
 .finance-trend { display: flex; align-items: end; gap: 3px; height: 148px; margin: 18px 0 4px; padding-top: 6px; border-bottom: 1px solid var(--line); }
-.finance-trend-bar { flex: 1 1 0; min-width: 4px; height: 100%; display: flex; flex-direction: column; justify-content: end; align-items: center; gap: 4px; }
-.finance-trend-bar i { display: block; width: 100%; max-width: 26px; border-radius: 2px 2px 0 0; background: linear-gradient(180deg, var(--chart-2), var(--chart-1)); min-height: 2px; transition: filter 0.2s var(--ease); }
-.finance-trend-bar:hover i { filter: brightness(1.15); }
-.finance-trend-bar small { font-size: 9.5px; color: var(--faint); white-space: nowrap; transform: translateY(4px); }
+.finance-trend-bar { flex: 1 1 0; min-width: 4px; height: 100%; display: flex; flex-direction: column; justify-content: end; align-items: center; gap: 3px; text-decoration: none; color: inherit; border-radius: 3px 3px 0 0; }
+.finance-trend-bar i { display: block; width: 100%; max-width: 26px; border-radius: 2px 2px 0 0; background: linear-gradient(180deg, var(--chart-2), var(--chart-1)); min-height: 2px; transition: filter 0.18s var(--ease); }
+.finance-trend-bar:hover i, .finance-trend-bar:focus-visible i { filter: brightness(1.18); }
+.finance-trend-bar small { font-size: 9.5px; color: var(--faint); white-space: nowrap; transform: translateY(3px); min-height: 12px; }
+.finance-trend-value { font-size: 10px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.finance-trend-value.is-hidden { display: none; }
+.finance-chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.finance-chip { padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper-2); color: var(--ink-2); font: 500 12.5px var(--font-ui); cursor: pointer; transition: background 0.16s var(--ease), border-color 0.16s var(--ease), color 0.16s var(--ease); }
+.finance-chip:hover { border-color: var(--line-strong); }
+.finance-chip.is-active { background: color-mix(in srgb, var(--red) 12%, var(--paper)); border-color: color-mix(in srgb, var(--red) 40%, var(--line)); color: var(--red); }
+.finance-field-wide { grid-column: 1 / -1; display: grid; }
+.finance-field-label { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
 .finance-category-manager { margin-top: 16px; }
 .finance-category-manager summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 8px 0; }
 .finance-category-manager .finance-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
@@ -3898,6 +3907,8 @@ html[data-theme="night"] .goal-field > span i {
   .finance-metrics > div { padding: 14px; border-bottom: 1px solid var(--line); }
   .finance-grid { grid-template-columns: 1fr; }
   .finance-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .finance-field-wide { grid-column: 1 / -1; }
+  .finance-chip { padding: 7px 12px; font-size: 13px; }
   .finance-panel { padding: 16px; }
   .finance-row { grid-template-columns: minmax(0, 1fr) auto; }
   .finance-row .text-btn { text-align: left; }
@@ -3913,6 +3924,7 @@ html[data-theme="night"] .goal-field > span i {
   .finance-donut-legend { width: 100%; }
   .finance-trend { height: 118px; gap: 2px; }
   .finance-trend-bar small { font-size: 8.5px; }
+  .finance-trend-value { font-size: 8.5px; }
   .finance-category-manager .finance-form { grid-template-columns: 1fr; }
   .finance-account-list li { grid-template-columns: minmax(0, 1fr) auto; }
   .finance-account-list li .text-btn { grid-column: 1 / -1; text-align: left; }
