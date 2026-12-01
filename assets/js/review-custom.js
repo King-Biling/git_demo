@@ -120,8 +120,68 @@
       if (M.customPeriod(date, date) && typeof week?.note === 'string') add('周小结', date, week.note, `#/review/week/${date}`);
     }
     const rows = [...items.values()].sort((x, y) => y.date.localeCompare(x.date) || x.type.localeCompare(y.type, 'zh-CN'));
+    const today = M.todayISO();
+    const historicalRows = rows.filter((item) => item.date <= today);
+    const dayDates = Object.entries(data.days || {}).filter(([date, day]) => date <= today && M.customPeriod(date, date) && M.hasContent(day)).map(([date]) => date);
+    const dates = [...dayDates, ...historicalRows.map((item) => item.date)].sort();
+    const start = dates[0] || today;
+    const stats = M.reviewStats(data, start, today, today);
+    const evidence = M.reviewAnalysis(stats, { total: 0 }, today);
+    const tasks = stats.days.flatMap(({ date, day }) => (day.tasks || []).map((task) => ({ date, task })));
+    const domainRows = Object.entries(stats.byDomain).filter(([, value]) => value.count).sort((x, y) => y[1].done - x[1].done);
+    const maxDomain = Math.max(1, ...domainRows.map(([, value]) => value.done));
+    const domains = domainRows.map(([id, value]) => `<div class="custom-domain-row"><span>${h(M.domain(id).name)}</span><i><b style="width:${Math.min(100, value.done / maxDomain * 100)}%"></b></i><strong>${M.minutesLabel(value.done)}</strong></div>`).join('');
+    const byYear = M.diffDays(start, today) > 1096;
+    const buckets = new Map();
+    for (const { date, stats: dayStats } of stats.days) {
+      if (!dayStats.total) continue;
+      const period = date.slice(0, byYear ? 4 : 7);
+      const item = buckets.get(period) || { total: 0, done: 0, minutes: 0, days: 0 };
+      item.total += dayStats.total; item.done += dayStats.done; item.minutes += dayStats.doneMinutes; item.days++;
+      buckets.set(period, item);
+    }
+    const timeline = [...buckets.entries()];
+    const maxCount = Math.max(1, ...timeline.map(([, value]) => value.total));
+    const chart = timeline.map(([period, value]) => `<div class="history-trend-row"><span>${h(period)}</span><i><b style="width:${Math.min(100, value.done / maxCount * 100)}%"></b></i><strong>${value.done} / ${value.total} 项</strong><small>${value.days} 天有安排</small></div>`).join('');
+    const sampleEven = (values, limit) => values.length <= limit ? values : Array.from({ length: limit }, (_, i) => values[Math.round(i * (values.length - 1) / (limit - 1))]);
+    const sampledNotes = sampleEven([...historicalRows].reverse(), 36);
+    const sampledTasks = sampleEven(tasks, 48);
+    const clipped = (text, limit) => text.length > limit ? text.slice(0, limit) + '…（截取）' : text;
+    const context = [
+      `历史回顾范围：${start} 至 ${today}。只包含日常安排和回顾，不包含财务数据；未来日期未纳入。`,
+      `完成安排 ${stats.done}/${stats.total} 项（今天仍在进行）；已完成安排预计时长 ${M.minutesLabel(stats.doneMinutes)}；${stats.daysRecorded} 个日期有日常记录；共 ${historicalRows.length} 条已写回顾。`,
+      `完成安排的预计时长中位数：${evidence.completedDurationMedian === null ? '无有效时长' : evidence.completedDurationMedian + ' 分钟'}，样本 ${evidence.completedDurationCount} 项。未填写时长不视为零。`,
+      `按${byYear ? '年' : '月'}汇总（仅列有安排的阶段）：${timeline.map(([period, value]) => `${period} 完成 ${value.done}/${value.total} 项，${value.days} 天有安排，完成安排预计 ${M.minutesLabel(value.minutes)}`).join('；') || '暂无安排'}。`,
+      `已完成安排预计时长按领域：${domainRows.map(([id, value]) => `${M.domain(id).name} ${M.minutesLabel(value.done)}`).join('；') || '暂无'}。`,
+      `以下为跨整个历史时间均匀抽取的 ${sampledNotes.length}/${historicalRows.length} 条回顾，每条最多 300 字：`,
+      ...sampledNotes.map((item) => `${item.displayDate} ${item.type}：${clipped(item.text.replace(/\s+/g, ' '), 300)}`),
+      `以下为跨整个历史时间均匀抽取的 ${sampledTasks.length}/${tasks.length} 项安排：`,
+      ...sampledTasks.map(({ date, task }) => `${date} ${task.done ? '已完成' : '未完成'} ${M.domain(task.domain).name}：${clipped(String(task.title || '未命名安排'), 120)}`),
+      '以上仅是已记录内容和抽样，未记录不代表零；任务内容和记录习惯可能变化，不能单凭相关性判断原因。'
+    ].join('\n');
+    const aiContext = context.length > 23950 ? context.slice(0, 23950) + '\n（参考内容过长，后续部分未列入。）' : context;
+    const eligible = historicalRows.length > 0 || stats.total > 0;
+    const demo = Boolean(M.state.demo);
+    const ai = M.aiConfig?.current();
+    const partner = `<section class="review-panel"><div class="section-head"><h2>回看这一路</h2></div>
+      <div class="review-auto" data-auto-review data-review-type="history" data-review-start="all" data-auto-eligible="${eligible && !demo}">
+        <div class="review-auto-heading"><strong>从过往记录中发现</strong>${ai && !demo ? '<button type="button" class="text-btn" data-auto-toggle>暂停自动分析</button>' : ''}</div>
+        <p class="review-auto-disclosure">${demo ? '示例模式不会发送记录。' : ai ? '会使用下方可查看的历史统计与抽样记录，可能产生模型费用。' : '在设置中启用回顾伙伴后，可结合历史记录进行分析。'}</p>
+        <div class="review-auto-output" data-auto-output aria-live="polite">${eligible ? '正在准备分析…' : '有记录后，这里会整理值得关注的变化。'}</div>
+        <div class="review-auto-actions"><button type="button" class="text-btn" data-auto-preview>查看参考记录</button>${ai && !demo ? '<button type="button" class="text-btn" data-auto-refresh>重新分析</button><span data-auto-status></span>' : ''}</div>
+      </div><details class="review-ai"><summary>聊聊过去这段时间</summary>
+        <details class="review-ai-context"><summary>查看对话参考的记录</summary><textarea data-ai-context aria-label="对话参考的历史记录">${h(aiContext)}</textarea><button type="button" class="text-btn review-context-refresh" data-ai-refresh>恢复最新记录</button></details>
+        <div class="review-conversation" data-ai-thread aria-live="polite"><div class="review-message is-assistant"><span>回顾伙伴</span><p>回看过去，你想先聊什么？</p></div></div>
+        <div class="review-chat-compose"><textarea data-ai-question rows="2" maxlength="2000" aria-label="想聊的话"></textarea><button class="btn primary small" type="button" data-ai-generate ${demo ? 'disabled' : ''}>发送</button></div><div data-ai-result role="status" aria-live="polite"></div>
+      </details></section>`;
+    const overview = `<div class="review-metrics review-metrics-new"><div class="metric-card"><span class="metric-label">完成安排</span><strong class="metric-value">${stats.done}<em> / ${stats.total} 项</em></strong></div><div class="metric-card"><span class="metric-label">完成预计时长</span><strong class="metric-value">${M.minutesLabel(stats.doneMinutes)}</strong></div><div class="metric-card"><span class="metric-label">有日常记录</span><strong class="metric-value">${stats.daysRecorded}<em> 天</em></strong></div><div class="metric-card"><span class="metric-label">已写回顾</span><strong class="metric-value">${historicalRows.length}<em> 条</em></strong></div></div>
+      <section class="review-panel"><h2>不同阶段的安排</h2><p class="review-caption">按${byYear ? '年' : '月'}展示已记录安排的完成项数；仅显示有安排的阶段，今天仍在进行。</p>${chart || '<p class="review-empty">还没有可统计的安排。</p>'}</section>
+      <section class="review-panel"><h2>时间花在哪里</h2><p class="review-caption">已完成安排的预计时长；没有填写时长的安排不计入时长。</p>${domains || '<p class="review-empty">还没有可统计的安排。</p>'}</section>
+      <p class="review-caption">范围：${h(start)} 至 ${h(today)}。仅反映已有记录，未记录的日期不代表没有活动；长期变化也可能受记录习惯影响。</p>`;
     const list = rows.map((item) => `<a class="history-review-row" href="${a(item.url)}"><div><strong>${h(item.type)}</strong><span>${h(item.displayDate)}</span></div><p>${h(item.text)}</p><span>查看</span></a>`).join('');
-    return M.views._helpers.shell(`<div class="custom-review-page"><header class="finance-head"><div><p class="review-kicker">REVIEW · 历史回顾</p><h1>过去的回顾</h1></div></header>${navigation(route.anchor, 'history')}<section class="review-panel"><div class="section-head"><h2>已写下的回顾</h2><span class="section-note">${rows.length} 条</span></div>${list || '<p class="review-empty">写下日小结或回顾后，会在这里汇集。</p>'}</section></div>`, route);
+    return M.views._helpers.shell(`<div class="custom-review-page"><header class="finance-head"><div><p class="review-kicker">REVIEW · 历史回顾</p><h1>过去的回顾</h1></div></header>${navigation(route.anchor, 'history')}
+      <div data-mobile-group="review" data-mobile-default="overview">${M.views._helpers.mobileSectionNav([['overview', '总览'], ['partner', '伙伴'], ['reflection', '已写回顾']])}
+      <div data-mobile-panel="overview">${overview}</div><div data-mobile-panel="partner">${partner}</div><div data-mobile-panel="reflection"><section class="review-panel"><div class="section-head"><h2>已写下的回顾</h2><span class="section-note">${rows.length} 条</span></div>${list || '<p class="review-empty">写下日小结或回顾后，会在这里汇集。</p>'}</section></div></div></div>`, route);
   };
 
   document.addEventListener('submit', (event) => {
