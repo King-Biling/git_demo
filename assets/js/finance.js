@@ -51,6 +51,14 @@
   function money(value) {
     return new Intl.NumberFormat('zh-CN', { style: 'currency', currency }).format(value / 100);
   }
+  function csvField(value) {
+    let text = String(value ?? '');
+    if (/^[\s\u0000-\u001f]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  M.financeExportCSV = function (rows) {
+    return '\ufeff' + [['日期', '类型', '金额', '币种', '分类', '备注'], ...rows.map(item => [item.date, item.type === 'income' ? '收入' : '支出', (item.cents / 100).toFixed(2), item.currency, item.category, item.note || ''])].map(row => row.map(csvField).join(',')).join('\r\n');
+  };
   function parseCents(value, allowZero = false) {
     const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(value || '').trim());
     if (!match) return null;
@@ -182,7 +190,7 @@
         <label>备注<input name="note" maxlength="120" placeholder="选填" value="${a(selected.note)}"></label>
         <div class="finance-form-actions"><button class="btn primary" type="submit">${saved ? '保存修改' : '保存记录'}</button>${saved ? '<button type="button" class="btn ghost" data-finance-cancel>取消编辑</button>' : ''}</div>
       </form><p role="status" data-finance-form-error></p></section>
-      <section class="finance-panel" data-mobile-panel="records"><h2>流水</h2><div class="finance-filters"><label>类型<select data-finance-filter-type><option value="all" ${filters.type === 'all' ? 'selected' : ''}>全部收支</option><option value="expense" ${filters.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${filters.type === 'income' ? 'selected' : ''}>收入</option></select></label><label>查找<input type="search" data-finance-filter-query value="${a(filters.query)}" placeholder="分类、备注或日期"></label></div>${filters.category ? `<p class="finance-stat">分类：${h(filters.category)} <button type="button" class="text-btn" data-finance-category-clear>清除</button></p>` : ''}<p class="finance-stat">筛选只影响流水列表，统计仍按所选时间段和币种计算。<span data-finance-count></span></p><div data-finance-records>${rows || '<p>这个周期还没有记录。</p>'}</div><p data-finance-no-match hidden>没有符合条件的流水。</p></section>
+      <section class="finance-panel" data-mobile-panel="records"><div class="section-head"><h2>流水</h2><button type="button" class="text-btn" data-finance-export ${stats.rows.length ? '' : 'disabled'}>导出当前范围</button></div><div class="finance-filters"><label>类型<select data-finance-filter-type><option value="all" ${filters.type === 'all' ? 'selected' : ''}>全部收支</option><option value="expense" ${filters.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${filters.type === 'income' ? 'selected' : ''}>收入</option></select></label><label>查找<input type="search" data-finance-filter-query value="${a(filters.query)}" placeholder="分类、备注或日期"></label></div>${filters.category ? `<p class="finance-stat">分类：${h(filters.category)} <button type="button" class="text-btn" data-finance-category-clear>清除</button></p>` : ''}<p class="finance-stat">筛选只影响流水列表；统计和导出按所选时间段和币种计算。<span data-finance-count></span></p><div data-finance-records>${rows || '<p>这个周期还没有记录。</p>'}</div><p data-finance-no-match hidden>没有符合条件的流水。</p></section>
       <section class="finance-panel finance-ai" data-mobile-panel="partner"><h2>和回顾伙伴聊聊账本</h2><p>分析仅使用当前周期和所选币种的汇总数据。</p><div data-finance-analysis role="status" aria-live="polite">${h(cached || (stats.rows.length ? '正在准备分析…' : '本周期还没有记录，你也可以先和我聊聊。'))}</div>
         <button class="btn ghost small" type="button" data-finance-analyze ${stats.rows.length ? '' : 'disabled'}>重新分析</button><div data-finance-thread aria-live="polite">${(conversations.get(cacheKey) || []).map((message) => `<p>${message.role === 'user' ? '你' : '回顾伙伴'}：${h(message.content)}</p>`).join('')}</div>
         <form data-finance-chat class="finance-chat"><label>想聊什么<input name="question" maxlength="1000" placeholder="例如：我可以怎样调整支出？"></label><button class="btn primary" type="submit" ${M.state.demo ? 'disabled' : ''}>发送</button></form>
@@ -289,6 +297,15 @@
     if (event.target.matches?.('[data-finance-filter-query]')) { filters.query = event.target.value; applyFilters(); }
   });
   document.addEventListener('click', (event) => {
+    const exportButton = event.target.closest('[data-finance-export]');
+    if (exportButton?.hasAttribute('data-finance-export') && M.state.route.name === 'finance') {
+      const stats = summarize(M.state.route);
+      if (!stats.rows.length) return;
+      const url = URL.createObjectURL(new Blob([M.financeExportCSV(stats.rows)], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url; link.download = `morrow-${currency}-${stats.range.start}-${stats.range.end}.csv`; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000); return;
+    }
     const clearCategory = event.target.closest('[data-finance-category-clear]');
     if (clearCategory?.hasAttribute('data-finance-category-clear') && M.state.route.name === 'finance') { filters.category = ''; M.render({ scrollTop: false }); return; }
     const categoryButton = event.target.closest('[data-finance-category]');
