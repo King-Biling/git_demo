@@ -29,12 +29,20 @@
     const target = node.querySelector(selector);
     if (target) target.textContent = text;
   }
+  // The analysis is written in Markdown; a status line is plain text. Rendering
+  // both through the same helper keeps the two consistent.
+  function setOutput(node, text) {
+    const target = node.querySelector('[data-auto-output]');
+    if (!target) return;
+    if (M.renderMarkdown) target.innerHTML = M.renderMarkdown(text);
+    else target.textContent = String(text == null ? '' : text);
+  }
   function render() {
     const currentView = current();
     if (!currentView) return;
     const { panel, context, key } = currentView;
     if (isDemo()) {
-      setText(panel, '[data-auto-output]', '示例模式不会发起 AI 请求。');
+      setOutput(panel, '示例模式不会发起 AI 请求。');
       setText(panel, '[data-auto-status]', '');
       return;
     }
@@ -43,22 +51,22 @@
     const button = panel.querySelector('[data-auto-refresh]');
     if (button) button.disabled = Boolean(running) || panel.dataset.autoEligible !== 'true';
     if (panel.dataset.autoEligible !== 'true') {
-      setText(panel, '[data-auto-output]', '有记录后，我会在这里主动帮你回顾。');
+      setOutput(panel, '有记录后，我会在这里主动帮你回顾。');
       setText(panel, '[data-auto-status]', '');
     } else if (running && running.key === key) {
-      setText(panel, '[data-auto-output]', entry && entry.text ? entry.text : '我正在结合记录整理这一周期的观察…');
+      setOutput(panel, entry && entry.text ? entry.text : '我正在结合记录整理这一周期的观察…');
       setText(panel, '[data-auto-status]', '正在分析');
     } else if (running) {
-      setText(panel, '[data-auto-output]', entry && entry.text ? entry.text : '正在完成另一周期的分析，稍后会继续。');
+      setOutput(panel, entry && entry.text ? entry.text : '正在完成另一周期的分析，稍后会继续。');
       setText(panel, '[data-auto-status]', '等待分析');
     } else if (entry && entry.text) {
-      setText(panel, '[data-auto-output]', entry.text);
+      setOutput(panel, entry.text);
       setText(panel, '[data-auto-status]', entry.input === context.value.trim() ? (entry.incomplete ? '回答未完整生成，可重新分析' : '已根据记录生成') : '记录已更新，当前分析可能不再反映最新内容');
     } else if (entry && entry.error) {
-      setText(panel, '[data-auto-output]', entry.error);
+      setOutput(panel, entry.error);
       setText(panel, '[data-auto-status]', paused ? '自动分析已暂停' : '可稍后重试');
     } else {
-      setText(panel, '[data-auto-output]', paused ? '自动分析已暂停；也可以选择重新分析。' : '我会结合记录，为你整理值得关注的变化。');
+      setOutput(panel, paused ? '自动分析已暂停；也可以选择重新分析。' : '我会结合记录，为你整理值得关注的变化。');
       setText(panel, '[data-auto-status]', '');
     }
   }

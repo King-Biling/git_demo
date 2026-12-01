@@ -344,8 +344,8 @@
         <ul class="finance-account-list">${accountRows.map((item) => `<li><span>${h(item.date)} · ${h(item.type === 'transfer' ? (item.direction === 'to_savings' ? '转入储蓄' : '从储蓄取回') : (accountOf(item) === 'savings' ? '储蓄 ' : '') + (item.type === 'income' ? '收入' : '支出') + ' · ' + item.category)}</span><b class="${item.type === 'transfer' ? 'finance-moved' : item.type === 'income' ? 'finance-income' : ''}">${h(money(item.cents))}</b><button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></li>`).join('') || '<li class="finance-empty">还没有转账或储蓄收支。</li>'}</ul>
       </section>
       <section class="finance-panel" data-mobile-panel="records"><div class="section-head"><h2>流水</h2><button type="button" class="text-btn" data-finance-export ${stats.rows.length ? '' : 'disabled'}>导出当前范围</button></div><div class="finance-filters"><label>类型<select data-finance-filter-type><option value="all" ${filters.type === 'all' ? 'selected' : ''}>全部</option><option value="expense" ${filters.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${filters.type === 'income' ? 'selected' : ''}>收入</option><option value="transfer" ${filters.type === 'transfer' ? 'selected' : ''}>转账</option></select></label><label>查找<input type="search" data-finance-filter-query value="${a(filters.query)}" placeholder="分类、备注或日期"></label></div>${filters.category ? `<p class="finance-stat">分类：${h(filters.category)} <button type="button" class="text-btn" data-finance-category-clear>清除</button></p>` : ''}<p class="finance-stat">筛选只影响流水列表；统计和导出按所选时间段和币种计算。<span data-finance-count></span></p><div data-finance-records>${rows || '<p>这个周期还没有记录。</p>'}</div><p data-finance-no-match hidden>没有符合条件的流水。</p></section>
-      <section class="finance-panel finance-ai" data-mobile-panel="partner"><h2>和回顾伙伴聊聊账本</h2><p>分析仅使用当前周期和所选币种的汇总数据。</p><div data-finance-analysis role="status" aria-live="polite">${h(cached || (stats.occurredCount ? '正在准备分析…' : '本周期还没有记录，你也可以先和我聊聊。'))}</div>
-        <button class="btn ghost small" type="button" data-finance-analyze ${stats.occurredCount ? '' : 'disabled'}>重新分析</button><div data-finance-thread aria-live="polite">${(conversations.get(cacheKey) || []).map((message) => `<p>${message.role === 'user' ? '你' : '回顾伙伴'}：${h(message.content)}</p>`).join('')}</div>
+      <section class="finance-panel finance-ai" data-mobile-panel="partner"><h2>和回顾伙伴聊聊账本</h2><p>分析仅使用当前周期和所选币种的汇总数据。</p><div class="ai-prose finance-analysis" data-finance-analysis role="status" aria-live="polite">${cached ? M.renderMarkdown(cached) : h(stats.occurredCount ? '正在准备分析…' : '本周期还没有记录，你也可以先和我聊聊。')}</div>
+        <button class="btn ghost small" type="button" data-finance-analyze ${stats.occurredCount ? '' : 'disabled'}>重新分析</button><div class="review-conversation" data-finance-thread aria-live="polite">${(conversations.get(cacheKey) || []).map((message) => `<div class="review-message is-${message.role === 'user' ? 'user' : 'assistant'}"><span>${message.role === 'user' ? '你' : '回顾伙伴'}</span><div class="review-message-body ai-prose">${M.renderMarkdown(message.content)}</div></div>`).join('')}</div>
         <form data-finance-chat class="finance-chat"><label>想聊什么<input name="question" maxlength="1000" placeholder="例如：我可以怎样调整支出？"></label><button class="btn primary" type="submit" ${M.state.demo ? 'disabled' : ''}>发送</button></form>
       </section></div></section>`;
     return M.views._helpers.shell(content, route);
@@ -413,12 +413,21 @@
       if (!response.ok || !result || !result.ok) throw new Error(result?.error || '暂时无法完成分析，请稍后重试。');
       if (M.state.route.name !== 'finance' || currentKey(M.state.route, summarize(M.state.route)) !== key) return;
       const answer = (result.text || '暂时没有收到回复，请稍后重试。') + (result.incomplete ? '\n\n回复未完整生成，可以重新提问。' : '');
-      if (automatic) { analysis.set(key, answer); const currentOutput = document.querySelector('[data-finance-analysis]'); if (currentOutput) currentOutput.textContent = answer; }
+      if (automatic) {
+        analysis.set(key, answer);
+        const currentOutput = document.querySelector('[data-finance-analysis]');
+        if (currentOutput) currentOutput.innerHTML = M.renderMarkdown(answer);
+      }
       else {
         conversations.set(key, [...history, { role: 'user', content: question }, { role: 'assistant', content: answer.slice(0, 2500) }].slice(-8));
-        if (output) output.textContent = analysis.get(key) || '已根据当前账本回答。';
+        if (output) output.innerHTML = M.renderMarkdown(analysis.get(key) || '已根据当前账本回答。');
         const thread = document.querySelector('[data-finance-thread]');
-        if (thread) { const item = document.createElement('p'); item.textContent = '你：' + question + '\n回顾伙伴：' + answer; thread.append(item); }
+        if (thread) {
+          thread.insertAdjacentHTML('beforeend',
+            `<div class="review-message is-user"><span>你</span><div class="review-message-body ai-prose"><p>${h(question)}</p></div></div>` +
+            `<div class="review-message is-assistant"><span>回顾伙伴</span><div class="review-message-body ai-prose">${M.renderMarkdown(answer)}</div></div>`);
+          thread.scrollTop = thread.scrollHeight;
+        }
       }
       return true;
     } catch (error) {

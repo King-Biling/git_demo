@@ -1088,14 +1088,14 @@
       <div class="review-auto" data-auto-review data-review-type="${a(type)}" data-review-start="${a(range.start)}" data-auto-eligible="${autoEligible && !demo}">
         <div class="review-auto-heading"><strong>${labels[type]}回顾 · 个人观察</strong>${aiUsable ? '<button type="button" class="text-btn" data-auto-toggle>暂停自动分析</button>' : ''}</div>
         <p class="review-auto-disclosure">${demo ? '示例模式只预览界面，不会把记录发送给任何 AI。' : aiReady ? `进入回顾后会自动将所选周期的参考记录发给 ${h(aiName)}，可能产生费用；同一周期自动更新至少间隔 5 分钟。结果只保留在当前页面会话中。` : '先填入你自己的 API Key，启用后会结合所选周期的记录主动回顾。'}</p>
-        <div class="review-auto-output" data-auto-output aria-live="polite">${demo ? '示例模式不会发起 AI 请求。' : !aiReady ? '还没有连接 AI。配置后，这里会自动出现一段个人观察。' : autoEligible ? '正在准备分析…' : '有记录后，我会在这里主动帮你回顾。'}</div>
+        <div class="review-auto-output ai-prose" data-auto-output aria-live="polite">${demo ? '示例模式不会发起 AI 请求。' : !aiReady ? '还没有连接 AI。配置后，这里会自动出现一段个人观察。' : autoEligible ? '正在准备分析…' : '有记录后，我会在这里主动帮你回顾。'}</div>
         <div class="review-auto-actions">${aiUsable ? '<button type="button" class="text-btn" data-auto-refresh>重新分析</button><button type="button" class="text-btn" data-auto-preview>查看参考记录</button><span data-auto-status></span>' : `<button type="button" class="text-btn" data-auto-preview>查看参考记录</button>${!aiReady && !demo ? '<button type="button" class="text-btn" data-action="open-settings">去设置 AI</button>' : ''}`}</div>
       </div>
       <details class="review-local-insights"><summary>查看统计观察</summary><div class="review-insight-list">${insights}</div></details>
       <details class="review-ai"><summary>和我聊聊这段时间</summary>
         <p>${demo ? '示例模式不会发送对话；退出示例后，就能用你自己的 AI 聊这段时间。' : aiReady ? `想聊聊最近的节奏、卡住的事情，或者下一步怎么安排？我会结合你选择的记录陪你一起梳理。发送后，记录和对话会交给 ${h(aiName)} 处理，可能产生费用。` : '先填入你自己的 API Key，就能和回顾伙伴聊聊最近的节奏、卡住的事情，或者下一步怎么安排。'}</p>
         <details class="review-ai-context"><summary>查看这次对话会参考的记录</summary><p>你可以先编辑记录；对话暂时只保留在当前页面。</p><textarea data-ai-context aria-label="对话参考的记录">${h(aiContext)}</textarea><button type="button" class="text-btn review-context-refresh" data-ai-refresh>恢复最新记录</button></details>
-        <div class="review-conversation" data-ai-thread aria-live="polite"><div class="review-message is-assistant"><span>回顾伙伴</span><p>我在。你想先聊聊什么？也可以直接让我帮你看看这段时间。</p></div></div>
+        <div class="review-conversation" data-ai-thread aria-live="polite"><div class="review-message is-assistant"><span>回顾伙伴</span><div class="review-message-body ai-prose"><p>我在。你想先聊聊什么？也可以直接让我帮你看看这段时间。</p></div></div></div>
         <div class="review-chat-compose"><textarea data-ai-question rows="2" maxlength="2000" aria-label="想聊的话" placeholder="例如：最近哪些安排值得调整？"></textarea><button class="btn primary small" type="button" data-ai-generate ${demo ? 'disabled' : ''}>发送</button></div>
         <div class="review-ai-status" data-ai-result role="status" aria-live="polite"></div>
         <details class="review-ai-context"><summary>对话设置</summary><div class="review-model-row"><span>当前模型</span><strong>${h(aiLabel)}</strong><button type="button" class="text-btn" data-action="open-settings">${aiReady ? '更改' : '去设置'}</button></div><input type="hidden" data-ai-model value="${a(ai ? ai.model : '')}"></details>

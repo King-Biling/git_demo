@@ -37,8 +37,10 @@
     item.className = `review-message is-${role}`;
     const label = document.createElement('span');
     label.textContent = role === 'user' ? '你' : '回顾伙伴';
-    const content = document.createElement('p');
-    content.textContent = text;
+    const content = document.createElement('div');
+    content.className = 'review-message-body ai-prose';
+    if (role === 'assistant' && window.M && window.M.renderMarkdown) content.innerHTML = window.M.renderMarkdown(text);
+    else content.textContent = text;
     item.append(label, content);
     thread.append(item);
     thread.scrollTop = thread.scrollHeight;

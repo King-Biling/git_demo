@@ -3831,7 +3831,10 @@ html[data-theme="night"] .goal-field > span i {
 .finance-row > div { min-width: 0; display: grid; gap: 4px; }
 .finance-row small { color: var(--muted); overflow-wrap: anywhere; }
 .finance-income { color: var(--green); }
-.finance-ai [data-finance-analysis], .finance-ai [data-finance-thread] { white-space: pre-wrap; line-height: 1.7; margin: 14px 0; }
+.finance-ai [data-finance-analysis] { margin: 16px 0 12px; padding: 16px 18px; border: 1px solid var(--line); border-left: 3px solid var(--red); background: var(--paper-2); max-width: 76ch; }
+.finance-ai .review-conversation { margin: 16px 0; }
+.finance-ai .finance-chat { margin-top: 14px; }
+.finance-ai [data-finance-analysis]:empty { display: none; }
 .finance-chat { display: flex; align-items: end; gap: 10px; margin-top: 18px; }
 .finance-chat label { flex: 1; }
 /* Ledger: accounts, charts, category manager */
@@ -3928,6 +3931,9 @@ html[data-theme="night"] .goal-field > span i {
   .finance-category-manager .finance-form { grid-template-columns: 1fr; }
   .finance-account-list li { grid-template-columns: minmax(0, 1fr) auto; }
   .finance-account-list li .text-btn { grid-column: 1 / -1; text-align: left; }
+  .finance-ai [data-finance-analysis] { padding: 13px 14px; }
+  .finance-ai .review-conversation { padding: 12px; max-height: 380px; }
+  .finance-ai .review-message { max-width: 96%; }
   .task-row.swipe-open .task-tools .quiet-btn { display: inline-grid !important; opacity: 1; }
   .main-slot.swipe-open .swipe-main-actions { display: inline-flex; gap: 8px; }
   .main-slot.swipe-open .swipe-main-actions .quiet-btn { opacity: 1; }

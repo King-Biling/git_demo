@@ -151,6 +151,80 @@
     return escapeHTML(value).replace(/\n/g, ' ');
   }
 
+  // The review partner answers in Markdown. Escaping happens first, so the only
+  // tags that can appear in the result are the ones built here.
+  function markdownInline(escaped) {
+    return escaped
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
+      // Emphasis keeps the Markdown rule that the markers must touch the text,
+      // so "2 * 3 * 4" stays arithmetic instead of turning into italics.
+      .replace(/(^|[^*])\*([^\s*](?:[^*\n]*[^\s*])?)\*/g, '$1<em>$2</em>')
+      // A URL that swallowed an escaped quote could try to add an attribute, so
+      // those links stay as plain text instead of becoming anchors.
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (match, label, url) =>
+        /&(quot|lt|gt|#39);/.test(url) ? match : `<a href="${url}" target="_blank" rel="noreferrer noopener">${label}</a>`);
+  }
+
+  function renderMarkdown(value) {
+    const source = String(value == null ? '' : value).replace(/\r\n?/g, '\n');
+    if (!source.trim()) return '';
+    const out = [];
+    let list = null;
+    let paragraph = [];
+    let fence = false;
+    const code = [];
+    const flushParagraph = () => {
+      if (!paragraph.length) return;
+      out.push('<p>' + markdownInline(escapeHTML(paragraph.join(' '))) + '</p>');
+      paragraph = [];
+    };
+    const flushList = () => {
+      if (!list) return;
+      out.push('<' + list.tag + '>' + list.items.map((item) => '<li>' + markdownInline(escapeHTML(item)) + '</li>').join('') + '</' + list.tag + '>');
+      list = null;
+    };
+    for (const raw of source.split('\n')) {
+      const line = raw.replace(/\s+$/, '');
+      if (/^```/.test(line)) {
+        if (fence) { out.push('<pre><code>' + escapeHTML(code.join('\n')) + '</code></pre>'); code.length = 0; fence = false; }
+        else { flushParagraph(); flushList(); fence = true; }
+        continue;
+      }
+      if (fence) { code.push(raw); continue; }
+      if (!line.trim()) { flushParagraph(); flushList(); continue; }
+      const heading = /^(#{1,6})\s+(.+)$/.exec(line);
+      if (heading) {
+        flushParagraph(); flushList();
+        const level = heading[1].length <= 2 ? 4 : 5;
+        out.push('<h' + level + '>' + markdownInline(escapeHTML(heading[2])) + '</h' + level + '>');
+        continue;
+      }
+      if (/^\s*([-*_])\1{2,}\s*$/.test(line)) { flushParagraph(); flushList(); out.push('<hr>'); continue; }
+      const quoted = /^\s*>\s?(.*)$/.exec(line);
+      if (quoted) { flushParagraph(); flushList(); out.push('<blockquote>' + markdownInline(escapeHTML(quoted[1])) + '</blockquote>'); continue; }
+      const bullet = /^\s*[-*+]\s+(.+)$/.exec(line);
+      if (bullet) {
+        flushParagraph();
+        if (!list || list.tag !== 'ul') { flushList(); list = { tag: 'ul', items: [] }; }
+        list.items.push(bullet[1]);
+        continue;
+      }
+      const numbered = /^\s*(\d{1,3})[.)]\s+(.+)$/.exec(line);
+      if (numbered) {
+        flushParagraph();
+        if (!list || list.tag !== 'ol') { flushList(); list = { tag: 'ol', items: [] }; }
+        list.items.push(numbered[2]);
+        continue;
+      }
+      paragraph.push(line.trim());
+    }
+    if (fence && code.length) out.push('<pre><code>' + escapeHTML(code.join('\n')) + '</code></pre>');
+    flushParagraph(); flushList();
+    return out.join('');
+  }
+
   function clamp(n, min, max) {
     return Math.min(max, Math.max(min, n));
   }
@@ -1001,6 +1075,7 @@
   M.relativeDayLabel = relativeDayLabel;
   M.escapeHTML = escapeHTML;
   M.escapeAttr = escapeAttr;
+  M.renderMarkdown = renderMarkdown;
   M.clamp = clamp;
   M.minutesLabel = minutesLabel;
   M.hoursValue = hoursValue;
