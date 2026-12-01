@@ -468,6 +468,15 @@ button.journey-step:hover { border-color: var(--journey-color); transform: trans
 .custom-domain-row span { min-width: 0; overflow-wrap: anywhere; }
 .custom-domain-row i { height: 5px; background: var(--line); }
 .custom-domain-row b { display: block; height: 100%; background: var(--red); }
+.finance-budget { margin: 20px 0; }
+.finance-budget details { margin-top: 16px; }
+.finance-budget summary { cursor: pointer; min-height: 40px; }
+.finance-budget-row { display: grid; grid-template-columns: minmax(80px, 1fr) auto; gap: 7px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.finance-budget-row strong { font-weight: 500; text-align: right; }
+.finance-budget-row i { display: block; height: 6px; background: var(--line); }
+.finance-budget-row b { display: block; height: 100%; background: var(--red); }
+.finance-budget-row small { color: var(--muted); text-align: right; }
+.finance-chart-category { min-width: 0; text-align: left; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 3px; }
 .history-trend-row { display: grid; grid-template-columns: minmax(65px, 90px) minmax(45px, 1fr) minmax(85px, auto) minmax(95px, auto); align-items: center; gap: 12px; margin: 14px 0; }
 .history-trend-row i { display: block; height: 6px; background: var(--line); }
 .history-trend-row b { display: block; height: 100%; background: var(--red); }

@@ -20,20 +20,28 @@
   let running = null;
   let preparing = false;
   let timer = null;
-  const filters = { type: 'all', query: '' };
+  const filters = { type: 'all', query: '', category: '' };
   let filterScope = null;
 
   function syncFilterScope() {
     const scope = `${M.storage?.mode || 'local'}:${M.cloud?.accountId?.() || ''}`;
-    if (filterScope !== scope) { filters.type = 'all'; filters.query = ''; editing = null; filterScope = scope; }
+    if (filterScope !== scope) { filters.type = 'all'; filters.query = ''; filters.category = ''; editing = null; filterScope = scope; }
   }
 
+  function validEntry(entry) {
+    return entry && typeof entry === 'object' && currencies.includes(entry.currency)
+      && ['income', 'expense'].includes(entry.type) && Number.isSafeInteger(entry.cents) && entry.cents > 0
+      && typeof entry.category === 'string' && Boolean(entry.category.trim())
+      && /^\d{4}-\d{2}-\d{2}$/.test(entry.date || '') && M.isoLocal(M.parseISO(entry.date)) === entry.date;
+  }
   function entries() {
     const ledger = M.state.data.finance;
     if (!ledger || !ledger.entries || typeof ledger.entries !== 'object' || Array.isArray(ledger.entries)) return [];
-    return Object.values(ledger.entries).filter((entry) => entry && !entry.deletedAt && currencies.includes(entry.currency)
-      && ['income', 'expense'].includes(entry.type) && Number.isSafeInteger(entry.cents) && entry.cents > 0
-      && /^\d{4}-\d{2}-\d{2}$/.test(entry.date || ''));
+    return Object.values(ledger.entries).filter((entry) => entry && !entry.deletedAt && validEntry(entry));
+  }
+  function invalidEntryCount() {
+    const records = M.state.data.finance?.entries;
+    return records && typeof records === 'object' && !Array.isArray(records) ? Object.values(records).filter(entry => !entry || (!entry.deletedAt && !validEntry(entry))).length : 0;
   }
   function invalidLedger() {
     const ledger = M.state.data.finance;
@@ -42,6 +50,28 @@
   }
   function money(value) {
     return new Intl.NumberFormat('zh-CN', { style: 'currency', currency }).format(value / 100);
+  }
+  function parseCents(value, allowZero = false) {
+    const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(value || '').trim());
+    if (!match) return null;
+    const cents = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
+    return Number.isSafeInteger(cents) && (allowZero ? cents >= 0 : cents > 0) ? cents : null;
+  }
+  function budgetSummary(route) {
+    const month = (route.period === 'all' ? M.todayISO() : route.anchor).slice(0, 7);
+    const budgets = M.state.data.finance?.budgets;
+    const bucket = budgets?.[`${currency}_${month}`];
+    const invalid = (budgets != null && (typeof budgets !== 'object' || Array.isArray(budgets))) || (bucket != null && (typeof bucket !== 'object' || Array.isArray(bucket) || (bucket.categories != null && (typeof bucket.categories !== 'object' || Array.isArray(bucket.categories)))));
+    const rows = entries().filter(item => item.currency === currency && item.type === 'expense' && item.date.startsWith(month) && item.date <= M.todayISO());
+    const spent = rows.reduce((sum, item) => sum + item.cents, 0);
+    const categories = Object.values(bucket?.categories || {}).filter(item => item && typeof item.name === 'string' && Number.isSafeInteger(item.cents) && item.cents > 0).map(item => ({ ...item, spent: rows.filter(row => row.category === item.name).reduce((sum, row) => sum + row.cents, 0) }));
+    return { month, spent, total: Number.isSafeInteger(bucket?.total) && bucket.total > 0 ? bucket.total : null, categories, invalid };
+  }
+  function budgetPanel(route) {
+    const b = budgetSummary(route);
+    const row = (name, spent, limit) => `<div class="finance-budget-row"><span>${h(name)}</span><strong>${h(money(spent))} / ${h(money(limit))}</strong><i><b style="width:${Math.min(100, spent / limit * 100)}%"></b></i><small>${spent > limit ? `超出 ${h(money(spent - limit))}` : `剩余 ${h(money(limit - spent))}`} · ${Math.round(spent / limit * 100)}%</small></div>`;
+    const content = (b.total ? row('总预算', b.spent, b.total) : '<p class="finance-stat">还没有设置总预算。</p>') + b.categories.map(item => row(item.name, item.spent, item.cents)).join('');
+    return `<section class="finance-panel finance-budget"><div class="section-head"><h2>${h(b.month)} 预算</h2><span>按整月已发生支出</span></div>${content}<details><summary>设置预算</summary><form data-finance-budget class="finance-form"><label>分类（留空为总预算）<input name="category" maxlength="32" list="finance-categories" placeholder="例如餐饮"></label><label>金额<input name="amount" inputmode="decimal" placeholder="0.00"></label><div class="finance-form-actions"><button class="btn primary" type="submit">保存预算</button><button class="btn ghost" type="button" data-finance-budget-remove>删除所选预算</button></div></form><p data-finance-budget-error role="status">${b.invalid ? '预算数据格式无法识别，请先导出备份。' : ''}</p></details><p class="finance-stat">预算只作提醒，不限制记账；内部转账不计入支出。</p></section>`;
   }
   function periodRange(route) {
     if (route.period === 'range') return M.customPeriod(route.date, route.end);
@@ -84,11 +114,12 @@
     const previousExpense = previousRows.filter((item) => item.type === 'expense').reduce((sum, item) => sum + item.cents, 0);
     return { range, rows, income, expense, median, expenseCount: expenses.length, futureCount: rows.filter((item) => item.date > today).length, categories: [...categories].sort((x, y) => y[1] - x[1]), timeline: [...timeline].sort((x, y) => x[0].localeCompare(y[0])), activeDays: new Set(rows.map((item) => item.date)).size, comparison: { canCompare, start: range.start, end: comparisonEnd, previousStart: previous?.start, previousEnd, currentCount: currentComparable.length, previousCount: previousRows.length, currentExpense, previousExpense } };
   }
-  function chartRows(items, total, max = Math.max(...items.map((item) => item[1]), 1)) {
-    return items.map(([name, cents]) => `<div class="finance-chart-row"><span>${h(name)}</span><i><b style="width:${Math.max(0, Math.min(100, cents / max * 100))}%"></b></i><strong>${h(money(cents))}</strong>${total ? `<small>${(100 * cents / total).toFixed(1)}%</small>` : ''}</div>`).join('');
+  function chartRows(items, total, max = Math.max(...items.map((item) => item[1]), 1), selectable = false) {
+    return items.map(([name, cents]) => `<div class="finance-chart-row">${selectable ? `<button type="button" class="text-btn finance-chart-category" data-finance-category="${a(name)}" aria-label="查看${a(name)}的流水">${h(name)}</button>` : `<span>${h(name)}</span>`}<i><b style="width:${Math.max(0, Math.min(100, cents / max * 100))}%"></b></i><strong>${h(money(cents))}</strong>${total ? `<small>${(100 * cents / total).toFixed(1)}%</small>` : ''}</div>`).join('');
   }
   function context(route, stats) {
     const comparison = stats.comparison;
+    const budget = budgetSummary(route);
     return [
       `财务账本周期：${route.period}，${stats.range.start} 至 ${stats.range.end}；币种 ${currency}。`,
       stats.rows.length ? `收入 ${money(stats.income)}，支出 ${money(stats.expense)}，净收支 ${money(stats.income - stats.expense)}；共 ${stats.rows.length} 笔，${stats.activeDays} 天有记录。` : '该周期尚无账本记录，无法计算收支或判断消费情况。',
@@ -96,23 +127,26 @@
       `支出分类：${stats.categories.slice(0, 20).map(([name, value]) => `${name} ${money(value)}（${(value / stats.expense * 100).toFixed(1)}%）`).join('；') || '没有支出记录'}${stats.categories.length > 20 ? `；另有 ${stats.categories.length - 20} 个分类` : ''}。`,
       `支出时间分布：${stats.timeline.map(([date, value]) => `${date} ${money(value)}`).join('；') || '没有支出记录'}。`,
       comparison.canCompare && comparison.currentCount && comparison.previousCount ? `可比记录：${comparison.start} 至 ${comparison.end} 支出 ${money(comparison.currentExpense)}，${comparison.previousStart} 至 ${comparison.previousEnd} 支出 ${money(comparison.previousExpense)}。` : '没有足够的两周期记录进行比较。',
+      !budget.invalid && (budget.total || budget.categories.length) ? `${budget.month} 月预算（按整月已发生支出）：${budget.total ? `总预算 ${money(budget.total)}、已记支出 ${money(budget.spent)}；` : ''}${budget.categories.map(item => `${item.name}预算 ${money(item.cents)}、已记支出 ${money(item.spent)}`).join('；')}。` : '',
       stats.futureCount ? `其中 ${stats.futureCount} 笔日期尚未来到，请勿表述为已经发生。` : '',
       '仅反映手动记录的流水，缺失日期不代表没有消费；收入减支出仅为已记录净收支。'
     ].join('\n');
   }
   M.views.finance = function (route) {
     syncFilterScope();
+    if (invalidLedger()) return M.views._helpers.shell('<section class="finance-page"><header class="finance-head"><div><h1>账本暂时无法显示</h1><p>账本数据格式无法识别，原始内容仍然保留。请先在设置中导出完整备份，再进行恢复。</p></div></header><p class="cloud-warning" role="alert">为避免覆盖已有记录，暂时不能修改账本。</p><a class="btn ghost" href="#/settings">前往设置与备份</a></section>', route);
     const stats = summarize(route);
     const saved = editing && entries().find((entry) => entry.id === editing);
     const selected = saved || { date: route.anchor, type: 'expense', currency, category: '', note: '', cents: null };
     const categoryMax = Math.max(1, ...stats.categories.map((item) => item[1]));
-    const bars = chartRows(stats.categories.slice(0, 8), stats.expense, categoryMax) + (stats.categories.length > 8 ? `<details><summary>查看其他 ${stats.categories.length - 8} 个分类</summary>${chartRows(stats.categories.slice(8), stats.expense, categoryMax)}</details>` : '');
+    const bars = chartRows(stats.categories.slice(0, 8), stats.expense, categoryMax, true) + (stats.categories.length > 8 ? `<details><summary>查看其他 ${stats.categories.length - 8} 个分类</summary>${chartRows(stats.categories.slice(8), stats.expense, categoryMax, true)}</details>` : '');
     const timeline = chartRows(stats.timeline, 0);
     const comparison = stats.comparison;
     const comparisonText = comparison.canCompare && comparison.currentCount && comparison.previousCount
       ? `${comparison.start} 至 ${comparison.end} 的已记支出 ${money(comparison.currentExpense)}，${comparison.previousStart} 至 ${comparison.previousEnd} 为 ${money(comparison.previousExpense)}。${comparison.previousExpense ? `变化 ${((comparison.currentExpense - comparison.previousExpense) / comparison.previousExpense * 100).toFixed(1)}%。` : '上一周期无已记支出，暂不计算百分比。'}`
       : route.period === 'all' ? '全部记录没有前一个比较周期，可选择时间段后比较。' : '两个比较范围均有记录后显示变化。';
-    const rows = stats.rows.map((item) => `<div class="finance-row" data-finance-record data-record-type="${a(item.type)}" data-record-search="${a([item.category, item.note || '', item.date].join(' ').toLocaleLowerCase())}"><div><strong>${h(item.category)}</strong><small>${h(item.date)}${item.date > M.todayISO() ? ' · 未来日期' : ''}${item.note ? ' · ' + h(item.note) : ''}</small></div><b class="${item.type === 'income' ? 'finance-income' : ''}">${item.type === 'income' ? '+' : '−'}${h(money(item.cents))}</b><button type="button" class="text-btn" data-finance-edit="${a(item.id)}">编辑</button><button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></div>`).join('');
+    const comparisonBars = comparison.canCompare && comparison.currentCount && comparison.previousCount ? chartRows([[`本期 ${comparison.start} — ${comparison.end}`, comparison.currentExpense], [`前期 ${comparison.previousStart} — ${comparison.previousEnd}`, comparison.previousExpense]], 0) : '';
+    const rows = stats.rows.map((item) => `<div class="finance-row" data-finance-record data-record-type="${a(item.type)}" data-record-category="${a(item.category)}" data-record-search="${a([item.category, item.note || '', item.date].join(' ').toLocaleLowerCase())}"><div><strong>${h(item.category)}</strong><small>${h(item.date)}${item.date > M.todayISO() ? ' · 未来日期' : ''}${item.note ? ' · ' + h(item.note) : ''}</small></div><b class="${item.type === 'income' ? 'finance-income' : ''}">${item.type === 'income' ? '+' : '−'}${h(money(item.cents))}</b><button type="button" class="text-btn" data-finance-edit="${a(item.id)}">编辑</button><button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></div>`).join('');
     const span = M.diffDays(stats.range.start, stats.range.end) + 1;
     const bucketLabel = span > 730 ? '按年' : span > 90 ? '按月' : '按有支出记录的日期';
     const navigation = route.period === 'range'
@@ -121,9 +155,11 @@
       : `<div class="finance-period"><a class="text-btn" href="#/finance/${route.period}/${stats.range.previous}">← 上一${labels[route.period]}</a><strong>${h(stats.range.start)}${stats.range.end === stats.range.start ? '' : ' — ' + h(stats.range.end)}</strong><a class="text-btn" href="#/finance/${route.period}/${stats.range.next}">下一${labels[route.period]} →</a><label>选择日期 <input type="date" data-finance-date value="${a(route.anchor)}"></label></div>`;
     const cacheKey = currentKey(route, stats);
     const cached = analysis.get(cacheKey);
+    const categoryOptions = [...new Set(entries().filter(item => item.currency === currency).map(item => item.category).filter(item => typeof item === 'string'))].sort();
     const content = `<section class="finance-page">
       <header class="finance-head"><div><p class="review-kicker">MORROW · 账本</p><h1>收支，清清楚楚</h1><p>只统计账本中记录的金额</p></div>
         <label>查看币种 <select data-finance-currency>${currencies.map((c) => `<option ${currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label></header>
+      ${invalidEntryCount() ? `<p class="cloud-warning" role="alert">${invalidEntryCount()} 笔记录的格式无法识别，未计入统计；原始数据仍保留，请先导出完整备份。</p>` : ''}
       <div data-mobile-group="finance" data-mobile-default="overview">
       ${M.views._helpers.mobileSectionNav([['overview', '总览'], ['entry', '记账'], ['records', '流水'], ['partner', '伙伴']])}
       <div data-mobile-panel="overview records partner">
@@ -133,19 +169,20 @@
       <div data-mobile-panel="overview">
       <div class="finance-metrics"><div><span>已记支出</span><strong>${stats.rows.length ? h(money(stats.expense)) : '—'}</strong></div><div><span>已记收入</span><strong>${stats.rows.length ? h(money(stats.income)) : '—'}</strong></div><div><span>已记净收支</span><strong>${stats.rows.length ? h(money(stats.income - stats.expense)) : '—'}</strong></div><div><span>记录</span><strong>${stats.rows.length} 笔</strong><small>${stats.activeDays} 天有记录</small></div></div>
       ${stats.futureCount ? `<p class="finance-stat">其中 ${stats.futureCount} 笔属于未来日期，已计入已录入金额。</p>` : ''}
+      ${budgetPanel(route)}
       <div class="finance-grid"><section class="finance-panel"><h2>支出分类</h2><p>占已记录支出的比例</p>${bars || '<p>当前周期还没有支出。</p>'}</section><section class="finance-panel"><h2>支出节奏</h2><p>${bucketLabel}汇总</p>${timeline || '<p>当前周期还没有支出。</p>'}</section></div>
       <p class="finance-stat">单笔支出中位数 ${stats.median === null ? '暂无数据' : h(money(stats.median))} · 样本 ${stats.expenseCount} 笔支出。未记录的日期不能视为零消费。</p>
-      <section class="finance-panel"><h2>周期比较</h2><p>${h(comparisonText)}</p><p>按相邻周期等长日期比较，今天尚未结束，不纳入比较；记录不完整会影响结果。</p></section></div>
+      <section class="finance-panel"><h2>周期比较</h2>${comparisonBars}<p>${h(comparisonText)}</p><p>按相邻周期等长日期比较，今天尚未结束，不纳入比较；记录不完整会影响结果。</p></section></div>
       <section class="finance-panel" data-mobile-panel="entry"><h2>${saved ? '编辑一笔' : '记一笔'}</h2>${invalidLedger() ? '<p class="cloud-warning">账本数据格式无法识别，请先导出完整备份。</p>' : ''}<form data-finance-form class="finance-form">
         <label>收支<select name="type"><option value="expense" ${selected.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${selected.type === 'income' ? 'selected' : ''}>收入</option></select></label>
         <label>金额<input name="amount" type="text" inputmode="decimal" required placeholder="0.00" value="${selected.cents ? a((selected.cents / 100).toFixed(2)) : ''}"></label>
         <label>币种<select name="currency">${currencies.map((c) => `<option ${selected.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <label>日期<input name="date" type="date" required value="${a(selected.date)}"></label>
-        <label>分类<input name="category" required maxlength="32" placeholder="餐饮、工资…" value="${a(selected.category)}"></label>
+        <label>分类<input name="category" required maxlength="32" list="finance-categories" placeholder="餐饮、工资…" value="${a(selected.category)}"></label><datalist id="finance-categories">${categoryOptions.map(name => `<option value="${a(name)}"></option>`).join('')}</datalist>
         <label>备注<input name="note" maxlength="120" placeholder="选填" value="${a(selected.note)}"></label>
         <div class="finance-form-actions"><button class="btn primary" type="submit">${saved ? '保存修改' : '保存记录'}</button>${saved ? '<button type="button" class="btn ghost" data-finance-cancel>取消编辑</button>' : ''}</div>
       </form><p role="status" data-finance-form-error></p></section>
-      <section class="finance-panel" data-mobile-panel="records"><h2>流水</h2><div class="finance-filters"><label>类型<select data-finance-filter-type><option value="all" ${filters.type === 'all' ? 'selected' : ''}>全部收支</option><option value="expense" ${filters.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${filters.type === 'income' ? 'selected' : ''}>收入</option></select></label><label>查找<input type="search" data-finance-filter-query value="${a(filters.query)}" placeholder="分类、备注或日期"></label></div><p class="finance-stat">筛选只影响流水列表，统计仍按所选时间段和币种计算。<span data-finance-count></span></p><div data-finance-records>${rows || '<p>这个周期还没有记录。</p>'}</div><p data-finance-no-match hidden>没有符合条件的流水。</p></section>
+      <section class="finance-panel" data-mobile-panel="records"><h2>流水</h2><div class="finance-filters"><label>类型<select data-finance-filter-type><option value="all" ${filters.type === 'all' ? 'selected' : ''}>全部收支</option><option value="expense" ${filters.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${filters.type === 'income' ? 'selected' : ''}>收入</option></select></label><label>查找<input type="search" data-finance-filter-query value="${a(filters.query)}" placeholder="分类、备注或日期"></label></div>${filters.category ? `<p class="finance-stat">分类：${h(filters.category)} <button type="button" class="text-btn" data-finance-category-clear>清除</button></p>` : ''}<p class="finance-stat">筛选只影响流水列表，统计仍按所选时间段和币种计算。<span data-finance-count></span></p><div data-finance-records>${rows || '<p>这个周期还没有记录。</p>'}</div><p data-finance-no-match hidden>没有符合条件的流水。</p></section>
       <section class="finance-panel finance-ai" data-mobile-panel="partner"><h2>和回顾伙伴聊聊账本</h2><p>分析仅使用当前周期和所选币种的汇总数据。</p><div data-finance-analysis role="status" aria-live="polite">${h(cached || (stats.rows.length ? '正在准备分析…' : '本周期还没有记录，你也可以先和我聊聊。'))}</div>
         <button class="btn ghost small" type="button" data-finance-analyze ${stats.rows.length ? '' : 'disabled'}>重新分析</button><div data-finance-thread aria-live="polite">${(conversations.get(cacheKey) || []).map((message) => `<p>${message.role === 'user' ? '你' : '回顾伙伴'}：${h(message.content)}</p>`).join('')}</div>
         <form data-finance-chat class="finance-chat"><label>想聊什么<input name="question" maxlength="1000" placeholder="例如：我可以怎样调整支出？"></label><button class="btn primary" type="submit" ${M.state.demo ? 'disabled' : ''}>发送</button></form>
@@ -162,7 +199,7 @@
     const query = filters.query.trim().toLocaleLowerCase();
     let visible = 0;
     for (const row of rows) {
-      const show = (filters.type === 'all' || row.dataset.recordType === filters.type) && (!query || row.dataset.recordSearch.includes(query));
+      const show = (filters.type === 'all' || row.dataset.recordType === filters.type) && (!filters.category || row.dataset.recordCategory === filters.category) && (!query || row.dataset.recordSearch.includes(query));
       row.hidden = !show;
       if (show) visible++;
     }
@@ -252,6 +289,26 @@
     if (event.target.matches?.('[data-finance-filter-query]')) { filters.query = event.target.value; applyFilters(); }
   });
   document.addEventListener('click', (event) => {
+    const clearCategory = event.target.closest('[data-finance-category-clear]');
+    if (clearCategory?.hasAttribute('data-finance-category-clear') && M.state.route.name === 'finance') { filters.category = ''; M.render({ scrollTop: false }); return; }
+    const categoryButton = event.target.closest('[data-finance-category]');
+    if (categoryButton?.hasAttribute('data-finance-category') && M.state.route.name === 'finance') {
+      filters.type = 'expense'; filters.query = ''; filters.category = categoryButton.dataset.financeCategory;
+      M.selectMobileSection?.('finance', 'records'); M.render({ scrollTop: false });
+      document.querySelector('[data-finance-records]')?.scrollIntoView({ block: 'start' }); return;
+    }
+    const removeBudget = event.target.closest('[data-finance-budget-remove]');
+    if (removeBudget?.hasAttribute('data-finance-budget-remove') && M.state.route.name === 'finance') {
+      const form = removeBudget.closest('form');
+      const name = String(new FormData(form).get('category') || '').trim();
+      const summary = budgetSummary(M.state.route);
+      if (invalidLedger() || summary.invalid) { form.parentElement.querySelector('[data-finance-budget-error]').textContent = '预算数据格式无法识别，请先导出备份。'; return; }
+      const bucket = M.state.data.finance?.budgets?.[`${currency}_${summary.month}`];
+      if (!bucket || (name ? !bucket.categories?.[`c:${encodeURIComponent(name)}`] : !bucket.total)) { form.parentElement.querySelector('[data-finance-budget-error]').textContent = '没有找到该预算。'; return; }
+      if (!window.confirm(`删除${name || '总'}预算？`)) return;
+      if (name) delete bucket.categories[`c:${encodeURIComponent(name)}`]; else delete bucket.total;
+      M.saveFinance(); return;
+    }
     const target = event.target.closest('[data-finance-edit], [data-finance-delete], [data-finance-cancel], [data-finance-analyze]');
     if (!target || M.state.route.name !== 'finance') return;
     if (target.hasAttribute('data-finance-edit')) { editing = target.dataset.financeEdit; M.selectMobileSection?.('finance', 'entry'); M.render({ scrollTop: false }); document.querySelector('[data-finance-form]')?.scrollIntoView({ block: 'center' }); }
@@ -264,6 +321,22 @@
   });
   document.addEventListener('submit', (event) => {
     const form = event.target;
+    if (form.matches('[data-finance-budget]')) {
+      event.preventDefault();
+      const values = new FormData(form), category = String(values.get('category') || '').trim(), amount = parseCents(values.get('amount'));
+      const error = form.parentElement.querySelector('[data-finance-budget-error]');
+      const summary = budgetSummary(M.state.route);
+      if (invalidLedger() || summary.invalid) { error.textContent = '预算数据格式无法识别，请先导出备份。'; return; }
+      if (amount === null || category.length > 32) { error.textContent = '请输入有效的预算金额，最多两位小数。'; return; }
+      if (!M.state.data.finance) M.state.data.finance = { entries: {} };
+      if (!M.state.data.finance.budgets) M.state.data.finance.budgets = {};
+      const key = `${currency}_${summary.month}`;
+      if (!M.state.data.finance.budgets[key]) M.state.data.finance.budgets[key] = {};
+      const bucket = M.state.data.finance.budgets[key];
+      if (category) { if (!bucket.categories) bucket.categories = {}; bucket.categories[`c:${encodeURIComponent(category)}`] = { name: category, cents: amount }; }
+      else bucket.total = amount;
+      M.saveFinance(); M.showToast?.('预算已更新。'); return;
+    }
     if (form.matches('[data-finance-range-form]')) {
       event.preventDefault();
       const start = form.elements.start.value;
