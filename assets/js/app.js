@@ -981,38 +981,6 @@
     if (!silent) showToast('JSON 备份已导出。');
   }
 
-  async function exportAccounts() {
-    if (!M.financeAccountsExport) { showToast('账户备份组件没有加载，请重新启动 MORROW。'); return; }
-    if (!M.cloud?.accountId?.()) { showToast('请先登录账号；账户余额跟随账号保存。'); return; }
-    try {
-      const raw = await M.financeAccountsExport();
-      downloadText(`morrow-accounts-${M.todayISO()}.json`, raw);
-      showToast('账户备份已导出。');
-    } catch (error) {
-      showToast(error.message || '账户备份暂时无法导出。');
-    }
-  }
-
-  async function importAccountsFile(file) {
-    if (!file) return;
-    if (!M.financeAccountsPreviewImport) { showToast('账户备份组件没有加载，请重新启动 MORROW。'); return; }
-    if (!M.cloud?.accountId?.()) { showToast('请先登录账号后再恢复账户备份。'); return; }
-    let raw;
-    try { raw = await file.text(); } catch { showToast('无法读取这个文件。'); return; }
-    let preview;
-    try { preview = M.financeAccountsPreviewImport(raw); }
-    catch (error) { showToast(error.message || '这个文件不是可用的账户备份。'); return; }
-    const money = (cents) => new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2 }).format(cents / 100);
-    const detail = preview.map((item) => `${item.currency}：${item.summary.events} 笔记录、${item.summary.cycles} 个周期，日常 ${money(item.summary.balances.available)}，储蓄 ${money(item.summary.balances.savings)}`).join('\n');
-    if (!window.confirm(`即将恢复账户备份：\n${detail}\n\n只会写入还没有账户的币种；已经启用账户的币种会被云端拒绝，不会被覆盖。继续吗？`)) return;
-    try {
-      const done = await M.financeAccountsRestore(preview);
-      showToast(`账户备份已恢复：${done.join('、')}。`);
-    } catch (error) {
-      showToast(error.message || '账户恢复没有完成。');
-    }
-  }
-
   async function backupNow() {
     if (M.storage.mode !== 'server') {
       exportJSON();
@@ -1383,12 +1351,6 @@
       const file = target.files && target.files[0];
       target.value = '';
       importFile(file);
-      return;
-    }
-    if (target.matches('#import-accounts-file')) {
-      const file = target.files && target.files[0];
-      target.value = '';
-      importAccountsFile(file);
       return;
     }
     if (target.matches('[data-setting="domain-name"]')) {
@@ -1993,9 +1955,6 @@
         break;
       case 'export-json':
         exportJSON();
-        break;
-      case 'export-accounts':
-        exportAccounts();
         break;
       case 'confirm-yes':
         confirmYes();

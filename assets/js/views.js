@@ -1367,13 +1367,7 @@
           <button class="btn ghost small" data-action="export-json">${icon('download')}导出 JSON</button>
           <label class="btn ghost small file-btn">${icon('upload')}导入 JSON<input type="file" accept="application/json,.json" id="import-file" data-role="import-file"></label>
         </div>
-        <p class="settings-fine">${demo ? '退出示例：把地址栏里的 ?demo=1 删掉，或点顶部“退出示例”。' : '导入会替换当前全部数据，请先备份。导出的 JSON 可以放回 data/archive.json。'}</p>
-        ${demo ? '' : `<div class="settings-subtitle">账户与储蓄</div>
-        <div class="data-actions">
-          <button class="btn ghost small" data-action="export-accounts">${icon('download')}导出账户备份</button>
-          <label class="btn ghost small file-btn">${icon('upload')}导入账户备份<input type="file" accept="application/json,.json" id="import-accounts-file" data-role="import-accounts-file"></label>
-        </div>
-        <p class="settings-fine">账户余额单独保存在云端，不在这份 JSON 里，所以单独导出与恢复。恢复只会写入还没有账户的币种，已有账户会被拒绝，不会覆盖。</p>`}
+        <p class="settings-fine">${demo ? '退出示例：把地址栏里的 ?demo=1 删掉，或点顶部“退出示例”。' : '导入会替换当前全部数据，请先备份。导出的 JSON 可以放回 data/archive.json。账本、储蓄余额和分类都在这一份 JSON 里。'}</p>
       </section>
 
       <section class="settings-section about-section">
