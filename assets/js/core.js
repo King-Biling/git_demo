@@ -521,6 +521,13 @@
     return { start, end: addDays(next, -1), next, previous: reviewPrevious(type, start) };
   }
 
+  function customPeriod(start, end) {
+    const valid = (date) => /^\d{4}-\d{2}-\d{2}$/.test(date || '') && isoLocal(parseISO(date)) === date;
+    if (!valid(start) || !valid(end) || start > end) return null;
+    const days = diffDays(start, end) + 1;
+    return { start, end, days, previous: addDays(start, -days), previousEnd: addDays(start, -1), next: addDays(end, 1) };
+  }
+
   function reviewPrevious(type, start) {
     if (type === 'day') return addDays(start, -1);
     if (type === 'week') return addDays(start, -7);
@@ -1012,6 +1019,7 @@
   M.pickNextTask = pickNextTask;
   M.dayStats = dayStats;
   M.reviewPeriod = reviewPeriod;
+  M.customPeriod = customPeriod;
   M.reviewStats = reviewStats;
   M.reviewAnalysis = reviewAnalysis;
   M.reviewPeriodEvidence = reviewPeriodEvidence;

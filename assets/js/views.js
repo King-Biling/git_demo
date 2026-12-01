@@ -897,6 +897,8 @@
   };
 
   views.review = function (route) {
+    if (route.period === 'range') return M.views.reviewCustom(route);
+    if (route.period === 'history') return M.views.reviewHistory(route);
     const data = M.state.data;
     const type = route.period || 'week';
     const labels = { day: '日', week: '周', month: '月', year: '年' };
@@ -950,6 +952,7 @@
     </div>`;
     const tabs = `<nav class="review-tabs" aria-label="回顾周期">${Object.entries(labels).map(([key, label]) =>
       `<a href="#/review/${key}/${route.anchor || range.start}" ${key === type ? 'aria-current="page"' : ''}>${label}回顾</a>`).join('')}</nav>`;
+    const more = `<div class="range-shortcuts"><a href="#/review/range/${range.start}/${range.end}">自选时间段</a><a href="#/review/history">历史回顾</a></div>`;
     const metrics = `<div class="review-metrics review-metrics-new">
       <div class="metric-card"><span class="metric-label">完成的安排</span><strong class="metric-value">${stats.done}<em> / ${stats.total} 项</em></strong><span class="metric-delta">${stats.total ? `完成率 ${Number((stats.done * 100 / stats.total).toFixed(1))}%` : '还没有任务记录'}</span></div>
       <div class="metric-card"><span class="metric-label">完成安排的预计时长</span><strong class="metric-value">${M.minutesLabel(stats.doneMinutes)}</strong><span class="metric-delta">${change(comparisonStats.doneMinutes, previous.doneMinutes, M.minutesLabel)}</span></div>
@@ -1154,6 +1157,7 @@
       ${dayNotes.length || weekNotes.length || monthNotes.length ? `<div class="review-traces">${dayNotes.map(({ date, text }) => `<a href="#/review/day/${date}"><span>${M.formatDateCN(date)}</span><p>${h(text)}</p></a>`).join('')}${weekNotes.map(({ key, text }) => `<a href="#/review/week/${key}"><span>${M.formatWeekRange(key)} · 周回顾</span><p>${h(text)}</p></a>`).join('')}${monthNotes.map(({ key, text }) => `<a href="#/review/month/${key}"><span>${M.parseISO(key).getMonth() + 1}月 · 月回顾</span><p>${h(text)}</p></a>`).join('')}</div>` : '<p class="review-empty">写下日小结或周小结后，可以在这里回看。</p>'}</section>`;
     const content = `${pageHead({ kicker: `REVIEW · ${labels[type]}回顾`, title: `${labels[type]}回顾，<em>留一点时间给自己</em>。`, sub: h(periodName), tools })}
       ${tabs}
+      ${more}
       <div data-mobile-group="review" data-mobile-default="overview">
       ${mobileSectionNav([['overview', '数据'], ['partner', '伙伴'], ['reflection', '写回顾']])}
       <div data-mobile-panel="overview"><p class="review-explanation">${future ? '这是未来的周期。等日子到来后，记录会逐渐汇集在这里。' : '统计依据各日期目前保存的安排与完成状态，未记录的活动不会计入。跨日延续的安排按各日期分别计数。时长来自安排时填写的预计时长。'}${current ? ' 比较时排除尚在进行的今天，并使用相同天数。' : ''}</p>

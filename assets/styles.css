@@ -4767,7 +4767,7 @@ body.focus-open {
   }
 }
 
-@media (max-width: 980px) {
+@media (max-width: 980px), (max-width: 1366px) and (pointer: coarse) {
   :root {
     --rail: 0px;
   }

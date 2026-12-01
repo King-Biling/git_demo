@@ -294,6 +294,10 @@
       if (equivalent(b, l)) return r;
       if (equivalent(b, r)) return l;
       if (path === 'updatedAt' && typeof l === 'string' && typeof r === 'string') return l > r ? l : r;
+      if (/^finance\.entries\.[^.]+$/.test(path) && plain(l) && plain(r) && Boolean(l.deletedAt) !== Boolean(r.deletedAt)) {
+        conflicts.push(path);
+        return l;
+      }
       if (plain(l) && plain(r) && (plain(b) || b === undefined)) {
         const original = plain(b) ? b : {};
         const result = {};

@@ -78,12 +78,24 @@
     if (name === 'today') return { name: 'today', date: M.todayISO() };
     if (name === 'archive') return { name: 'archive' };
     if (name === 'finance') {
+      if (parts[1] === 'all') return { name: 'finance', period: 'all', anchor: M.todayISO(), date: M.todayISO() };
+      if (parts[1] === 'range') {
+        const today = M.todayISO();
+        const range = M.customPeriod(parts[2], parts[3]) || M.customPeriod(M.addDays(today, -6), today);
+        return { name: 'finance', period: 'range', anchor: range.start, date: range.start, end: range.end };
+      }
       const period = ['day', 'week', 'month', 'year'].includes(parts[1]) ? parts[1] : 'month';
       const candidate = parts[2];
       const anchor = /^\d{4}-\d{2}-\d{2}$/.test(candidate || '') && M.isoLocal(M.parseISO(candidate)) === candidate ? candidate : M.todayISO();
       return { name: 'finance', period, anchor, date: M.reviewPeriod(period, anchor).start };
     }
     if (name === 'review') {
+      if (parts[1] === 'history') return { name: 'review', period: 'history', date: M.todayISO(), anchor: M.todayISO() };
+      if (parts[1] === 'range') {
+        const today = M.todayISO();
+        const range = M.customPeriod(parts[2], parts[3]) || M.customPeriod(M.addDays(today, -6), today);
+        return { name: 'review', period: 'range', date: range.start, anchor: range.start, end: range.end };
+      }
       const period = ['day', 'week', 'month', 'year'].includes(parts[1]) ? parts[1] : 'week';
       const candidate = period === 'week' && date ? date : parts[2];
       const valid = /^\d{4}-\d{2}-\d{2}$/.test(candidate || '') && M.isoLocal(M.parseISO(candidate)) === candidate;
@@ -215,7 +227,7 @@
     if (route.name === 'plan') S.planDate = route.date;
     ensureRouteDay(route);
     const spec = captureFocus();
-    const routeKey = `${route.name}:${route.date || ''}`;
+    const routeKey = JSON.stringify([route.name, route.period, route.date, route.end]);
     const changed = routeKey !== lastRouteKey;
     const html = M.views[route.name] ? M.views[route.name](route) : M.views.plan(route);
     app.innerHTML = html;
@@ -1269,8 +1281,9 @@
     }
     if (target.matches('[data-review-field]')) {
       const { reviewPeriod: period, reviewDate: date, reviewField: field } = target.dataset;
-      if (!['day', 'week', 'month', 'year'].includes(period) || !['events', 'bright', 'learn', 'next'].includes(field)) return;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return;
+      if (!['day', 'week', 'month', 'year', 'range'].includes(period) || !['events', 'bright', 'learn', 'next'].includes(field)) return;
+      const rangeParts = period === 'range' ? String(date || '').split('_') : [];
+      if (period === 'range' ? rangeParts.length !== 2 || !M.customPeriod(rangeParts[0], rangeParts[1]) : !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return;
       if (!S.data.reviews) S.data.reviews = {};
       if (!S.data.reviews[period]) S.data.reviews[period] = {};
       if (!S.data.reviews[period][date] || typeof S.data.reviews[period][date] !== 'object') S.data.reviews[period][date] = {};
@@ -1638,7 +1651,7 @@
         updateMobileSections(group.parentElement);
         const modalBody = group.closest?.('.modal-body');
         if (modalBody) modalBody.scrollTop = 0;
-        else if (window.matchMedia?.('(max-width: 980px)').matches) group.scrollIntoView?.({ block: 'start' });
+        else if (window.matchMedia?.('(max-width: 980px), (max-width: 1366px) and (pointer: coarse)').matches) group.scrollIntoView?.({ block: 'start' });
       }
       return;
     }
@@ -2219,7 +2232,7 @@
   M.canApplyCloudRemote = function () {
     const active = document.activeElement;
     const typing = active && typeof active.matches === 'function' && (active.matches('input, textarea, select') || active.isContentEditable);
-    return M.storage.mode === 'cloud' && S.saveState === 'saved' && S.dirty.size === 0 && !savePromise && !typing && !S.ui.modal && !S.ui.confirm && !S.ui.palette && !S.ui.focus;
+    return M.storage.mode === 'cloud' && S.saveState === 'saved' && S.dirty.size === 0 && !savePromise && !typing && !S.ui.modal && !S.ui.confirm && !S.ui.palette && !S.ui.focus && !M.financeIsEditing?.();
   };
   let lastAIScope = null;
   M.onCloudStatus = function () {
