@@ -123,7 +123,7 @@
     const today = M.todayISO();
     const historicalRows = rows.filter((item) => item.date <= today);
     const dayDates = Object.entries(data.days || {}).filter(([date, day]) => date <= today && M.customPeriod(date, date) && M.hasContent(day)).map(([date]) => date);
-    const dates = [...dayDates, ...historicalRows.map((item) => item.date)].sort();
+    const dates = [...dayDates, ...historicalRows.map((item) => item.displayDate.slice(0, 10))].sort();
     const start = dates[0] || today;
     const stats = M.reviewStats(data, start, today, today);
     const evidence = M.reviewAnalysis(stats, { total: 0 }, today);
