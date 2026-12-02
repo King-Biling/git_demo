@@ -48,11 +48,13 @@
   }
   function safeOpening(value) { return Number.isSafeInteger(value) && value >= 0 ? value : 0; }
   // Two different times matter when reconciling: when the money actually moved
-  // (optional, typed by the user) and when the line was entered (always known).
-  // They are never mixed into one number without saying which is which.
+  // (optional, typed by the user) and when the line was entered (always known,
+  // down to the second). They are never mixed into one number without saying
+  // which is which.
   function clockOf(value) {
-    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || '').trim());
-    return match ? match[0] : '';
+    const match = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(String(value || '').trim());
+    if (!match) return '';
+    return match[3] === undefined ? `${match[1]}:${match[2]}` : `${match[1]}:${match[2]}:${match[3]}`;
   }
   function recordedAt(item) {
     const raw = item && item.createdAt;
@@ -61,7 +63,7 @@
     if (Number.isNaN(date.getTime())) return null;
     const pad = (value) => String(value).padStart(2, '0');
     const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-    return { day, time: `${pad(date.getHours())}:${pad(date.getMinutes())}` };
+    return { day, time: `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` };
   }
   function stampLabel(item) {
     const entered = clockOf(item.time);
@@ -289,7 +291,7 @@
       const account = moved ? '' : accountOf(item) === 'savings' ? ' · 储蓄' : '';
       const sign = moved ? (item.direction === 'to_savings' ? '→' : '←') : item.type === 'income' ? '+' : '−';
       const cls = moved ? 'finance-moved' : item.type === 'income' ? 'finance-income' : '';
-      return `<div class="finance-row${moved ? ' finance-row-transfer' : ''}" data-finance-record data-record-type="${a(item.type)}" data-record-category="${a(item.category || '')}" data-record-search="${a([title, item.category || '', item.note || '', item.date, stampLabel(item)].join(' ').toLocaleLowerCase())}"><div><strong>${h(title)}</strong><small>${h(stampLabel(item))}${account}${item.date > M.todayISO() ? ' · 未来日期' : ''}${item.note ? ' · ' + h(item.note) : ''}</small></div><b class="${cls}">${sign}${h(money(item.cents))}</b>${moved ? '' : `<button type="button" class="text-btn" data-finance-edit="${a(item.id)}">编辑</button>`}<button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></div>`;
+      return `<div class="finance-row${moved ? ' finance-row-transfer' : ''}" data-finance-record data-record-type="${a(item.type)}" data-record-category="${a(item.category || '')}" data-record-search="${a([title, item.category || '', item.note || '', item.date, stampLabel(item)].join(' ').toLocaleLowerCase())}"><div><strong>${h(title)}</strong><small title="${a(recordedAt(item) ? '记于 ' + recordedAt(item).day + ' ' + recordedAt(item).time : '')}">${h(stampLabel(item))}${account}${item.date > M.todayISO() ? ' · 未来日期' : ''}${item.note ? ' · ' + h(item.note) : ''}</small></div><b class="${cls}">${sign}${h(money(item.cents))}</b>${moved ? '' : `<button type="button" class="text-btn" data-finance-edit="${a(item.id)}">编辑</button>`}<button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></div>`;
     };
     const byDate = new Map();
     for (const item of stats.rows) {
@@ -356,7 +358,7 @@
         <label>金额<input name="amount" type="text" inputmode="decimal" required placeholder="0.00" value="${selected.cents ? a((selected.cents / 100).toFixed(2)) : ''}"></label>
         <label>币种<select name="currency">${currencies.map((c) => `<option ${selected.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <label>日期<input name="date" type="date" required value="${a(selected.date)}"></label>
-        <label>时间<input name="time" type="time" value="${a(selected.time || '')}" aria-label="这笔发生的具体时间，选填"></label>
+        <label>时间<input name="time" type="time" step="1" value="${a(selected.time || '')}" aria-label="这笔发生的具体时间，选填，可精确到秒"></label>
         <label>备注<input name="note" maxlength="120" placeholder="选填" value="${a(selected.note)}"></label>
         <div class="finance-field-wide"><span class="finance-field-label">分类</span><input name="category" required maxlength="32" list="finance-categories" placeholder="点下面的分类，或直接输入新分类" value="${a(selected.category)}"><div class="finance-chip-row">${categoryNames.map(name => `<button type="button" class="finance-chip${selected.category === name ? ' is-active' : ''}" data-finance-pick="${a(name)}">${h(name)}</button>`).join('')}</div></div>
         <datalist id="finance-categories">${categoryNames.map(name => `<option value="${a(name)}"></option>`).join('')}</datalist>
@@ -695,7 +697,7 @@
       return;
     }
     if (rawTime && !time) {
-      form.parentElement.querySelector('[data-finance-form-error]').textContent = '时间请按 24 小时制填写，例如 08:15 或 21:03。';
+      form.parentElement.querySelector('[data-finance-form-error]').textContent = '时间请按 24 小时制填写，例如 08:15、21:03 或 21:03:45。';
       return;
     }
     const total = entries().filter((entry) => entry.currency === unit && entry.id !== editing).reduce((sum, entry) => sum + entry.cents, cents);
