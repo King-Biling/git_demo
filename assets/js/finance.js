@@ -47,6 +47,31 @@
     return Object.values(ledger.entries).filter((entry) => entry && !entry.deletedAt && validEntry(entry));
   }
   function safeOpening(value) { return Number.isSafeInteger(value) && value >= 0 ? value : 0; }
+  // Two different times matter when reconciling: when the money actually moved
+  // (optional, typed by the user) and when the line was entered (always known).
+  // They are never mixed into one number without saying which is which.
+  function clockOf(value) {
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || '').trim());
+    return match ? match[0] : '';
+  }
+  function recordedAt(item) {
+    const raw = item && item.createdAt;
+    if (!raw) return null;
+    const date = new Date(raw);
+    if (Number.isNaN(date.getTime())) return null;
+    const pad = (value) => String(value).padStart(2, '0');
+    const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    return { day, time: `${pad(date.getHours())}:${pad(date.getMinutes())}` };
+  }
+  function stampLabel(item) {
+    const entered = clockOf(item.time);
+    if (entered) return `${item.date} ${entered}`;
+    const recorded = recordedAt(item);
+    if (!recorded) return item.date;
+    if (recorded.day === item.date) return `${item.date} ${recorded.time}`;
+    return `${item.date} · 记于 ${recorded.day} ${recorded.time}`;
+  }
+
   function opening(unit) {
     const accounts = M.state.data.finance?.accounts;
     const book = accounts && typeof accounts === 'object' && !Array.isArray(accounts) ? accounts[unit] : null;
@@ -110,7 +135,13 @@
   }
   M.financeExportCSV = function (rows) {
     const kind = (item) => item.type === 'transfer' ? (item.direction === 'to_savings' ? '转入储蓄' : '从储蓄取回') : item.type === 'income' ? '收入' : '支出';
-    return '\ufeff' + [['日期', '类型', '金额', '币种', '分类', '账户', '备注'], ...rows.map(item => [item.date, kind(item), (item.cents / 100).toFixed(2), item.currency, item.category || '', item.type === 'transfer' ? '账户间' : accountOf(item) === 'savings' ? '储蓄' : '日常可用', item.note || ''])].map(row => row.map(csvField).join(',')).join('\r\n');
+    // Both times travel with the export: the one the money moved, and the one
+    // the line was entered. Reconciliation needs the second to find a mistake.
+    const entered = (item) => {
+      const stamp = recordedAt(item);
+      return stamp ? `${stamp.day} ${stamp.time}` : '';
+    };
+    return '\ufeff' + [['日期', '发生时间', '记录时间', '类型', '金额', '币种', '分类', '账户', '备注'], ...rows.map(item => [item.date, clockOf(item.time), entered(item), kind(item), (item.cents / 100).toFixed(2), item.currency, item.category || '', item.type === 'transfer' ? '账户间' : accountOf(item) === 'savings' ? '储蓄' : '日常可用', item.note || ''])].map(row => row.map(csvField).join(',')).join('\r\n');
   };
   function parseCents(value, allowZero = false) {
     const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(value || '').trim());
@@ -243,7 +274,7 @@
     if (invalidLedger()) return M.views._helpers.shell('<section class="finance-page"><header class="finance-head"><div><h1>账本暂时无法显示</h1><p>账本数据格式无法识别，原始内容仍然保留。请先在设置中导出完整备份，再进行恢复。</p></div></header><p class="cloud-warning" role="alert">为避免覆盖已有记录，暂时不能修改账本。</p><a class="btn ghost" href="#/settings">前往设置与备份</a></section>', route);
     const stats = summarize(route);
     const saved = editing && entries().find((entry) => entry.id === editing);
-    const selected = saved || { date: route.anchor, type: 'expense', currency, account: 'daily', category: '', note: '', cents: null };
+    const selected = saved || { date: route.anchor, type: 'expense', currency, account: 'daily', category: '', note: '', time: '', cents: null };
     const categoryMax = Math.max(1, ...stats.categories.map((item) => item[1]));
     const bars = chartRows(stats.categories.slice(0, 8), stats.expense, categoryMax, true) + (stats.categories.length > 8 ? `<details><summary>查看其他 ${stats.categories.length - 8} 个分类</summary>${chartRows(stats.categories.slice(8), stats.expense, categoryMax, true)}</details>` : '');
     const timeline = chartRows(stats.timeline, 0);
@@ -258,7 +289,7 @@
       const account = moved ? '' : accountOf(item) === 'savings' ? ' · 储蓄' : '';
       const sign = moved ? (item.direction === 'to_savings' ? '→' : '←') : item.type === 'income' ? '+' : '−';
       const cls = moved ? 'finance-moved' : item.type === 'income' ? 'finance-income' : '';
-      return `<div class="finance-row${moved ? ' finance-row-transfer' : ''}" data-finance-record data-record-type="${a(item.type)}" data-record-category="${a(item.category || '')}" data-record-search="${a([title, item.category || '', item.note || '', item.date].join(' ').toLocaleLowerCase())}"><div><strong>${h(title)}</strong><small>${h(item.date)}${account}${item.date > M.todayISO() ? ' · 未来日期' : ''}${item.note ? ' · ' + h(item.note) : ''}</small></div><b class="${cls}">${sign}${h(money(item.cents))}</b>${moved ? '' : `<button type="button" class="text-btn" data-finance-edit="${a(item.id)}">编辑</button>`}<button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></div>`;
+      return `<div class="finance-row${moved ? ' finance-row-transfer' : ''}" data-finance-record data-record-type="${a(item.type)}" data-record-category="${a(item.category || '')}" data-record-search="${a([title, item.category || '', item.note || '', item.date, stampLabel(item)].join(' ').toLocaleLowerCase())}"><div><strong>${h(title)}</strong><small>${h(stampLabel(item))}${account}${item.date > M.todayISO() ? ' · 未来日期' : ''}${item.note ? ' · ' + h(item.note) : ''}</small></div><b class="${cls}">${sign}${h(money(item.cents))}</b>${moved ? '' : `<button type="button" class="text-btn" data-finance-edit="${a(item.id)}">编辑</button>`}<button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></div>`;
     };
     const byDate = new Map();
     for (const item of stats.rows) {
@@ -325,6 +356,7 @@
         <label>金额<input name="amount" type="text" inputmode="decimal" required placeholder="0.00" value="${selected.cents ? a((selected.cents / 100).toFixed(2)) : ''}"></label>
         <label>币种<select name="currency">${currencies.map((c) => `<option ${selected.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <label>日期<input name="date" type="date" required value="${a(selected.date)}"></label>
+        <label>时间<input name="time" type="time" value="${a(selected.time || '')}" aria-label="这笔发生的具体时间，选填"></label>
         <label>备注<input name="note" maxlength="120" placeholder="选填" value="${a(selected.note)}"></label>
         <div class="finance-field-wide"><span class="finance-field-label">分类</span><input name="category" required maxlength="32" list="finance-categories" placeholder="点下面的分类，或直接输入新分类" value="${a(selected.category)}"><div class="finance-chip-row">${categoryNames.map(name => `<button type="button" class="finance-chip${selected.category === name ? ' is-active' : ''}" data-finance-pick="${a(name)}">${h(name)}</button>`).join('')}</div></div>
         <datalist id="finance-categories">${categoryNames.map(name => `<option value="${a(name)}"></option>`).join('')}</datalist>
@@ -341,7 +373,7 @@
         <form data-finance-opening class="finance-form"><label>日常起始余额（${h(currency)}）<input name="daily" inputmode="decimal" value="${a((book.opening.daily / 100).toFixed(2))}"></label><label>储蓄起始余额<input name="savings" inputmode="decimal" value="${a((book.opening.savings / 100).toFixed(2))}"></label><button class="btn primary small" type="submit">保存起始余额</button></form><p role="status" data-finance-opening-error></p>
         <p class="finance-stat">起始余额是开始记账那天你实际持有的钱；之后的变化都由流水算出，不会被悄悄改写。</p>
         <h3 class="finance-subhead">账户流水</h3>
-        <ul class="finance-account-list">${accountRows.map((item) => `<li><span>${h(item.date)} · ${h(item.type === 'transfer' ? (item.direction === 'to_savings' ? '转入储蓄' : '从储蓄取回') : (accountOf(item) === 'savings' ? '储蓄 ' : '') + (item.type === 'income' ? '收入' : '支出') + ' · ' + item.category)}</span><b class="${item.type === 'transfer' ? 'finance-moved' : item.type === 'income' ? 'finance-income' : ''}">${h(money(item.cents))}</b><button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></li>`).join('') || '<li class="finance-empty">还没有转账或储蓄收支。</li>'}</ul>
+        <ul class="finance-account-list">${accountRows.map((item) => `<li><span>${h(stampLabel(item))} · ${h(item.type === 'transfer' ? (item.direction === 'to_savings' ? '转入储蓄' : '从储蓄取回') : (accountOf(item) === 'savings' ? '储蓄 ' : '') + (item.type === 'income' ? '收入' : '支出') + ' · ' + item.category)}</span><b class="${item.type === 'transfer' ? 'finance-moved' : item.type === 'income' ? 'finance-income' : ''}">${h(money(item.cents))}</b><button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></li>`).join('') || '<li class="finance-empty">还没有转账或储蓄收支。</li>'}</ul>
       </section>
       <section class="finance-panel" data-mobile-panel="records"><div class="section-head"><h2>流水</h2><button type="button" class="text-btn" data-finance-export ${stats.rows.length ? '' : 'disabled'}>导出当前范围</button></div><div class="finance-filters"><label>类型<select data-finance-filter-type><option value="all" ${filters.type === 'all' ? 'selected' : ''}>全部</option><option value="expense" ${filters.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${filters.type === 'income' ? 'selected' : ''}>收入</option><option value="transfer" ${filters.type === 'transfer' ? 'selected' : ''}>转账</option></select></label><label>查找<input type="search" data-finance-filter-query value="${a(filters.query)}" placeholder="分类、备注或日期"></label></div>${filters.category ? `<p class="finance-stat">分类：${h(filters.category)} <button type="button" class="text-btn" data-finance-category-clear>清除</button></p>` : ''}<p class="finance-stat">筛选只影响流水列表；统计和导出按所选时间段和币种计算。<span data-finance-count></span></p><div data-finance-records>${rows || '<p>这个周期还没有记录。</p>'}</div><p data-finance-no-match hidden>没有符合条件的流水。</p></section>
       <section class="finance-panel finance-ai" data-mobile-panel="partner"><h2>和回顾伙伴聊聊账本</h2><p>分析仅使用当前周期和所选币种的汇总数据。</p><div class="ai-prose finance-analysis" data-finance-analysis role="status" aria-live="polite">${cached ? M.renderMarkdown(cached) : h(stats.occurredCount ? '正在准备分析…' : '本周期还没有记录，你也可以先和我聊聊。')}</div>
@@ -656,8 +688,14 @@
     const kind = String(values.get('type'));
     const unit = String(values.get('currency'));
     const account = values.get('account') === 'savings' ? 'savings' : 'daily';
+    const rawTime = String(values.get('time') || '').trim();
+    const time = clockOf(rawTime);
     if (!match || cents <= 0 || !category || !currencies.includes(unit) || !['income', 'expense'].includes(kind) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || M.isoLocal(M.parseISO(date)) !== date) {
       form.parentElement.querySelector('[data-finance-form-error]').textContent = '请填写有效日期、分类和大于零的金额，金额最多两位小数。';
+      return;
+    }
+    if (rawTime && !time) {
+      form.parentElement.querySelector('[data-finance-form-error]').textContent = '时间请按 24 小时制填写，例如 08:15 或 21:03。';
       return;
     }
     const total = entries().filter((entry) => entry.currency === unit && entry.id !== editing).reduce((sum, entry) => sum + entry.cents, cents);
@@ -677,7 +715,7 @@
       form.parentElement.querySelector('[data-finance-form-error]').textContent = '这笔记录已发生变化，请返回流水后重新编辑。';
       return;
     }
-    M.state.data.finance.entries[id] = { id, type: kind, account, cents, currency: unit, date, category, note: String(values.get('note')).trim(), createdAt: old?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
+    M.state.data.finance.entries[id] = { id, type: kind, account, cents, currency: unit, date, time, category, note: String(values.get('note')).trim(), createdAt: old?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
     // A category the user actually used becomes a preset, so the next entry is a
     // single tap instead of typing it again.
     if (!categoryPresets().includes(category)) saveCategories([...categoryPresets(), category]);
