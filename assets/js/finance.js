@@ -7,13 +7,15 @@
   const currencies = ['CNY', 'USD', 'EUR', 'GBP'];
   const defaultCategories = ['餐饮', '交通', '日用', '购物', '住房', '水电', '医疗', '学习', '娱乐', '人情', '工资', '奖金', '理财', '其他'];
   const accountLabels = { daily: '日常可用', savings: '储蓄' };
+  // Intents rather than templates: ask the partner to read the numbers and say
+  // something only these numbers could support.
   const prompts = {
-    day: '结合今天的收支、分类和单笔中位数，指出一个有依据的观察与一个明天可尝试的小行动。',
-    week: '结合本周有记录日期的支出节奏与分类分布，指出一处值得关注的变化和下周的小调整。不要将缺记录当作零。',
-    month: '结合本月支出结构、单笔中位数和可比周期，指出一个值得关注的变化和下月的具体行动。不凭一月记录断言长期趋势。',
-    year: '结合年度每月支出、分类分布与可比周期，概括有记录支持的变化和下一年的一个方向。不把少量记录解释为季节规律。',
-    range: '结合所选时间段的支出结构、单笔中位数、时间分布和等长前段比较，提出有依据的观察和一个具体调整。不将缺失记录视为零。',
-    all: '结合全部已记录收支的分类与时间分布，指出数据支持的观察和一个具体行动。记录不完整时不要断言长期趋势。'
+    day: '先自己核对今天的收入、支出、分类和单笔中位数，挑出最值得说的一件具体的事（带金额），说明依据；再给明天一个很小、很具体的行动。记录少就直接说样本不足。',
+    week: '先自己对比本周每天有记录日期的支出节奏与分类分布，找出真正异常的一天或一类支出，给出你的解释并区分事实与推测；指出一处记录缺口。最后给下周一个小调整。不要将缺记录当作零。',
+    month: '先自己看本月的支出结构、单笔中位数、与可比周期的变化，判断钱主要流向了哪里、哪一类在变，并引用具体金额。如果变化可能来自记录方式而不是消费行为，要说出来。最后给下个月一个具体动作。不凭一月记录断言长期趋势。',
+    year: '先自己比较每个月的支出、分类结构和可比周期，找出有记录支撑的变化，说明依据。记录不足时不要声称存在季节性或长期规律。最后给下一年一个可执行的方向。',
+    range: '先自己对比所选时间段与等长前段的支出结构、单笔中位数和时间分布，指出一个最有说服力的变化，说明依据并区分未记录与零。最后给一个具体调整。',
+    all: '先自己看全部已记录收支的分类结构和时间分布，指出一个数据支持的现象和一个具体行动。记录不完整时不要断言长期趋势。'
   };
   let currency = 'CNY';
   let editing = null;
@@ -259,6 +261,7 @@
   function context(route, stats) {
     const comparison = stats.comparison;
     const budget = budgetSummary(route);
+    const book = balances(currency);
     return [
       `财务账本周期：${route.period}，${stats.range.start} 至 ${stats.range.end}；币种 ${currency}。`,
       stats.occurredCount ? `收入 ${money(stats.income)}，支出 ${money(stats.expense)}，净收支 ${money(stats.income - stats.expense)}；共 ${stats.occurredCount} 笔，${stats.activeDays} 天有记录。` : '该周期尚无账本记录，无法计算收支或判断消费情况。',
@@ -267,8 +270,9 @@
       `支出时间分布：${stats.timeline.map(([date, value]) => `${date} ${money(value)}`).join('；') || '没有支出记录'}。`,
       comparison.canCompare && comparison.currentCount && comparison.previousCount ? `可比记录：${comparison.start} 至 ${comparison.end} 支出 ${money(comparison.currentExpense)}，${comparison.previousStart} 至 ${comparison.previousEnd} 支出 ${money(comparison.previousExpense)}。` : '没有足够的两周期记录进行比较。',
       !budget.invalid && (budget.total || budget.categories.length) ? `${budget.month} 月预算（按整月已发生支出）：${budget.total ? `总预算 ${money(budget.total)}、已记支出 ${money(budget.spent)}；` : ''}${budget.categories.map(item => `${item.name}预算 ${money(item.cents)}、已记支出 ${money(item.spent)}`).join('；')}。` : '',
+      `账户余额（截至今天，各币种分开）：日常可用 ${money(book.daily)}，储蓄 ${money(book.savings)}，合计 ${money(book.total)}；本周期有 ${stats.transferCount} 笔账户转移，共 ${money(stats.transferred)}，不计入收支。`,
       stats.futureCount ? `其中 ${stats.futureCount} 笔日期尚未来到，请勿表述为已经发生。` : '',
-      '仅反映手动记录的流水，缺失日期不代表没有消费；收入减支出仅为已记录净收支。'
+      '仅反映手动记录的流水，缺失日期不代表没有消费；收入减支出仅为已记录净收支，不是真实余额。'
     ].join('\n');
   }
   M.views.finance = function (route) {

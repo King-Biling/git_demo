@@ -178,10 +178,15 @@
     const tomorrow = M.addDays(M.todayISO(), 1);
     const isTomorrow = iso === tomorrow;
     const planned = Boolean(day.plannedAt);
+    // Planning tomorrow can happen at noon. Only late in the evening does the
+    // button get to suggest going to bed.
+    const hour = new Date().getHours();
+    const late = hour >= 21 || hour < 4;
+    const pending = isTomorrow ? (late ? '写好了 · 去睡觉' : '明天计划写好了') : '保存这一天';
     return `${dateStepper(iso)}
       ${!isTomorrow ? `<a class="btn ghost small" href="#/plan/${tomorrow}" aria-label="回到明天" title="回到明天">${icon('refresh')}<span>回到明天</span></a>` : ''}
-      <button class="btn primary ${planned ? 'is-done' : ''}" data-action="mark-planned" aria-label="${planned ? '计划已写好' : isTomorrow ? '写好了，去睡觉' : '保存这一天'}">
-        ${icon(planned ? 'check' : 'pen')}<span>${planned ? '计划已写好' : isTomorrow ? '写好了 · 去睡觉' : '保存这一天'}</span>
+      <button class="btn primary ${planned ? 'is-done' : ''}" data-action="mark-planned" aria-label="${planned ? '计划已写好' : pending}">
+        ${icon(planned ? 'check' : 'pen')}<span>${planned ? '计划已写好' : pending}</span>
       </button>`;
   }
 
@@ -660,6 +665,7 @@
             <div class="seal-zone-action">
               ${sealed ? sealStamp(iso, day.sealedAt ? new Date(day.sealedAt).toTimeString().slice(0, 5) : '') : `<button class="seal-button" data-action="seal-day" data-date="${iso}" ${!M.hasContent(day) ? 'disabled' : ''}><span class="seal-button-inner">封存<br>今天</span></button>`}
               ${sealed ? `<button class="text-btn" data-action="print-day" data-date="${iso}">${icon('print')}打印日签</button>` : ''}
+              ${sealed ? `<button class="text-btn" data-action="unseal-day" data-date="${iso}">取消封存</button>` : ''}
             </div>
           </section></div>
         </div>
@@ -1115,19 +1121,35 @@
         cursor = bucket.next;
       }
       const max = Math.max(1, ...buckets.map((bucket) => bucket.stats.doneMinutes));
+      const unitWord = type === 'year' ? '个月' : '天';
+      const counted = buckets.filter((bucket) => !bucket.future);
+      const totalMinutes = counted.reduce((sum, bucket) => sum + bucket.stats.doneMinutes, 0);
+      const recorded = counted.filter((bucket) => bucket.stats.total > 0).length;
+      const peak = counted.reduce((best, bucket) => (best === null || bucket.stats.doneMinutes > best.stats.doneMinutes ? bucket : best), null);
       trend = `<section class="review-panel review-trend-panel"><div class="section-head"><h2>${type === 'year' ? '每月' : '每天'}的节奏</h2><span class="section-note">选择柱状图可查看对应回顾</span></div>
-        <div class="review-trend" role="list">${buckets.map((bucket) => `<a role="listitem" class="review-trend-item ${bucket.future ? 'is-future' : ''}" href="#/review/${bucketType}/${bucket.date}" aria-label="${a(bucket.label)}，${bucket.future ? '未来' : `完成 ${bucket.stats.done} 项，预计 ${M.minutesLabel(bucket.stats.doneMinutes)}`}" title="${a(bucket.date)} · ${bucket.future ? '未来' : M.minutesLabel(bucket.stats.doneMinutes)}"><span class="review-trend-track"><i style="height:${bucket.stats.doneMinutes ? Math.max(4, bucket.stats.doneMinutes / max * 100) : 0}%"></i></span><span>${bucket.label}</span></a>`).join('')}</div>
-        <p class="review-caption">柱高表示已完成安排的预计时长，未来日期不计入统计。</p></section>`;
+        <div class="review-trend" role="list">${buckets.map((bucket) => {
+          const shown = bucket.future || !bucket.stats.total ? '·' : String(bucket.stats.doneMinutes);
+          const label = bucket.future ? '未来' : bucket.stats.total ? `完成 ${bucket.stats.done} 项，预计 ${M.minutesLabel(bucket.stats.doneMinutes)}` : '没有记录';
+          return `<a role="listitem" class="review-trend-item ${bucket.future ? 'is-future' : ''}" href="#/review/${bucketType}/${bucket.date}" aria-label="${a(bucket.label)}，${label}" title="${a(bucket.date)} · ${label}"><span class="review-trend-value">${h(shown)}</span><span class="review-trend-track"><i style="height:${bucket.stats.doneMinutes ? Math.max(4, bucket.stats.doneMinutes / max * 100) : 0}%"></i></span><span>${bucket.label}</span></a>`;
+        }).join('')}</div>
+        <p class="review-caption">柱上的数字是${type === 'year' ? '当月' : '当天'}已完成安排的预计时长（分钟）。${M.minutesLabel(totalMinutes)} 合计，有记录的 ${recorded} ${unitWord}${peak && peak.stats.doneMinutes ? `，最高 ${peak.label} ${M.minutesLabel(peak.stats.doneMinutes)}` : ''}。· 表示没有记录，不当作零。</p></section>`;
     }
-    const reviewFields = ['events', 'bright', 'learn', 'next'];
     const fieldTitles = ['回看发生了什么', '值得记住的事', '理解困难与需要', '下一步的尝试'];
-    const form = `<section class="review-reflection"><div class="review-reflection-head"><div><p class="review-kicker">写给自己的回顾</p><h2>从经历中，看见自己的节奏</h2></div><p>按自己的需要填写，内容会自动保存。</p></div>
+    const hasText = (name) => typeof reflection[name] === 'string' && reflection[name].trim().length > 0;
+    const questionField = (field, index, rows) => `<label class="review-question"><span>${fieldTitles[index]}</span><small>${prompts[type][index]}</small><textarea rows="${rows}" data-review-field="${field}" data-review-period="${type}" data-review-date="${range.start}" data-focus-key="review-${type}-${range.start}-${field}" placeholder="想写多少都可以">${h(typeof reflection[field] === 'string' ? reflection[field] : '')}</textarea></label>`;
+    // One box is enough for most days. The guided questions stay available but
+    // folded away, so opening 写回顾 never means reading four prompts first.
+    const detailed = ['bright', 'learn', 'next'].some(hasText);
+    const form = `<section class="review-reflection"><div class="review-reflection-head"><div><p class="review-kicker">写给自己的回顾</p><h2>从经历中，看见自己的节奏</h2></div><p>内容会自动保存。</p></div>
       ${previousReflection.next ? `<div class="review-previous-action"><span>${previousLabels[type]}留下的尝试</span><p>${h(previousReflection.next)}</p></div>` : ''}
-      <div class="review-question-grid">${reviewFields.map((field, index) => `<label class="review-question"><span>${fieldTitles[index]}</span><small>${prompts[type][index]}</small><textarea rows="4" data-review-field="${field}" data-review-period="${type}" data-review-date="${range.start}" data-focus-key="review-${type}-${range.start}-${field}" placeholder="想写多少都可以">${h(typeof reflection[field] === 'string' ? reflection[field] : '')}</textarea></label>`).join('')}</div>
+      <div class="review-question-grid review-question-main">${questionField('events', 0, 8)}</div>
+      <details class="review-guidance"${detailed ? ' open' : ''}><summary>想写细一点：另外三个引导问题</summary><div class="review-question-grid">${questionField('bright', 1, 3)}${questionField('learn', 2, 3)}${questionField('next', 3, 3)}</div></details>
+      <p class="review-caption">只写上面那一栏也够用。展开的问题会一起进入回顾伙伴的参考记录。</p>
     </section>`;
-    const legacyDay = data.days[range.start];
-    const oldNote = type === 'day' ? `<section class="review-legacy"><h2>这一天的小结</h2><p>这里与“今日”页面的小结同步。</p><textarea rows="3" data-review-day-note="${range.start}" data-focus-key="review-legacy-day-${range.start}" placeholder="今天想记住什么？">${h((legacyDay && legacyDay.note) || '')}</textarea></section>`
-      : type === 'week' ? `<section class="review-legacy"><h2>本周小结</h2><p>之前写过的周小结仍在这里。</p><textarea rows="3" data-week-note="${range.start}" data-focus-key="review-legacy-week-${range.start}" placeholder="想补充什么，都可以写在这里。">${h((data.weeks[range.start] && data.weeks[range.start].note) || '')}</textarea></section>` : '';
+    const legacyNote = type === 'day' ? ((data.days[range.start] && data.days[range.start].note) || '') : type === 'week' ? ((data.weeks[range.start] && data.weeks[range.start].note) || '') : '';
+    const oldNote = type !== 'day' && type !== 'week' ? '' : !legacyNote ? '' : type === 'day'
+      ? `<section class="review-legacy"><h2>这一天的小结</h2><p>这里与“今日”页面的小结同步。</p><textarea rows="3" data-review-day-note="${range.start}" data-focus-key="review-legacy-day-${range.start}" placeholder="今天想记住什么？">${h(legacyNote)}</textarea></section>`
+      : `<section class="review-legacy"><h2>本周小结</h2><p>之前写过的周小结仍在这里。</p><textarea rows="3" data-week-note="${range.start}" data-focus-key="review-legacy-week-${range.start}" placeholder="想补充什么，都可以写在这里。">${h(legacyNote)}</textarea></section>`;
     const goals = type === 'week' ? `<section class="review-panel"><div class="section-head"><h2>本周领域目标</h2><span class="section-note">目标可在设置中调整</span></div><div class="review-goal-grid">${M.DOMAINS.map((domain) => {
       const done = stats.byDomain[domain.id]?.done || 0;
       const goal = Number(data.settings.goals[domain.id]) || 0;

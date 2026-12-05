@@ -396,7 +396,12 @@
   function undoLast() {
     const undo = S.undo;
     S.undo = null;
-    if (!undo || undo.type !== 'delete-task') return;
+    if (!undo) return;
+    if (undo.type === 'seal') {
+      unsealDay(undo.date, undo.previous, false);
+      return;
+    }
+    if (undo.type !== 'delete-task') return;
     const day = getDay(undo.date);
     if (!day) return;
     if (!day.tasks.some((t) => t.id === undo.task.id)) {
@@ -655,6 +660,26 @@
     showToast(`已带来 ${copies.length} 项，时间留给你重新决定。`);
   }
 
+  // Sealing is a two-second decision, so it must be reversible. The toast carries
+  // an undo, and a sealed day also offers "取消封存" whenever it is opened again.
+  function unsealDay(date, previous = null, notify = true) {
+    const day = getDay(date);
+    if (!day || !day.sealed) return;
+    day.sealed = false;
+    day.sealedAt = null;
+    if (previous) {
+      if ('plannedAt' in previous) day.plannedAt = previous.plannedAt;
+    } else {
+      day.plannedAt = null;
+    }
+    M.touchDay(day);
+    S.ui.confirm = null;
+    markDirty(date);
+    saveSoon();
+    render({ scrollTop: false });
+    if (notify) showToast('已取消封存，这一天又能改了。');
+  }
+
   function sealDay(date, force = false) {
     const day = getDay(date);
     if (!day) return;
@@ -680,6 +705,7 @@
       renderOverlay();
       return;
     }
+    const previous = { plannedAt: day.plannedAt };
     day.sealed = true;
     day.sealedAt = new Date().toISOString();
     if (!day.plannedAt) day.plannedAt = day.sealedAt;
@@ -688,7 +714,7 @@
     markDirty(date);
     saveSoon();
     render({ scrollTop: false });
-    showToast('这一天，已经收进日签墙。');
+    showToast('这一天，已经收进日签墙。', { undo: { type: 'seal', date, previous } });
   }
 
   function openFocus(date, id) {
@@ -1829,6 +1855,9 @@
         break;
       case 'seal-day':
         sealDay(date);
+        break;
+      case 'unseal-day':
+        unsealDay(date);
         break;
       case 'copy-yesterday':
         copyYesterday(date);
