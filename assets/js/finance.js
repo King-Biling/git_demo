@@ -6,7 +6,13 @@
   const labels = { day: '日', week: '周', month: '月', year: '年' };
   const currencies = ['CNY', 'USD', 'EUR', 'GBP'];
   const defaultCategories = ['餐饮', '交通', '日用', '购物', '住房', '水电', '医疗', '学习', '娱乐', '人情', '工资', '奖金', '理财', '其他'];
-  const accountLabels = { daily: '日常可用', savings: '储蓄' };
+  // One daily purse plus any number of named savings jars. A key is either the
+  // literal 'daily' or 'savings:<id>'; older entries that only say 'savings'
+  // belong to the default jar, so no data migration is needed.
+  const DAILY = 'daily';
+  const DEFAULT_BUCKET = 's_default';
+  const bucketKey = (id) => 'savings:' + id;
+  const idPattern = /^[A-Za-z0-9_-]{1,40}$/;
   // Intents rather than templates: ask the partner to read the numbers and say
   // something only these numbers could support.
   const prompts = {
@@ -35,14 +41,35 @@
   // A transfer moves money between the two accounts. It is never income or
   // expense, so it must never reach a spending total, a category chart or a
   // budget; only a balance may change.
+  function parseAccountKey(key) {
+    if (key === DAILY) return { kind: 'daily' };
+    const match = /^savings:([A-Za-z0-9_-]{1,40})$/.exec(String(key || ''));
+    return match ? { kind: 'savings', id: match[1] } : null;
+  }
+  function entryAccountKey(entry) {
+    if (entry.account !== 'savings') return DAILY;
+    const id = typeof entry.savingsId === 'string' && idPattern.test(entry.savingsId) ? entry.savingsId : DEFAULT_BUCKET;
+    return bucketKey(id);
+  }
+  // A transfer moves money between two accounts. It is never income or expense,
+  // so it must never reach a spending total, a category chart or a budget; only
+  // balances may change.
+  function transferKeys(item) {
+    if (typeof item.from === 'string' && typeof item.to === 'string') {
+      return parseAccountKey(item.from) && parseAccountKey(item.to) && item.from !== item.to ? { from: item.from, to: item.to } : null;
+    }
+    if (item.direction === 'to_savings') return { from: DAILY, to: bucketKey(DEFAULT_BUCKET) };
+    if (item.direction === 'from_savings') return { from: bucketKey(DEFAULT_BUCKET), to: DAILY };
+    return null;
+  }
   function validEntry(entry) {
     if (!entry || typeof entry !== 'object' || !currencies.includes(entry.currency) || !Number.isSafeInteger(entry.cents) || entry.cents <= 0) return false;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.date || '') || M.isoLocal(M.parseISO(entry.date)) !== entry.date) return false;
-    if (entry.type === 'transfer') return entry.direction === 'to_savings' || entry.direction === 'from_savings';
+    if (entry.type === 'transfer') return Boolean(transferKeys(entry));
     return ['income', 'expense'].includes(entry.type) && (entry.account === undefined || entry.account === 'daily' || entry.account === 'savings')
       && typeof entry.category === 'string' && Boolean(entry.category.trim());
   }
-  function accountOf(entry) { return entry.type === 'transfer' ? null : entry.account === 'savings' ? 'savings' : 'daily'; }
+  function accountOf(entry) { return entry.type === 'transfer' ? null : entryAccountKey(entry); }
   function entries() {
     const ledger = M.state.data.finance;
     if (!ledger || !ledger.entries || typeof ledger.entries !== 'object' || Array.isArray(ledger.entries)) return [];
@@ -76,29 +103,75 @@
     return `${item.date} · 记于 ${recorded.day} ${recorded.time}`;
   }
 
-  function opening(unit) {
+  function accountBook(unit) {
     const accounts = M.state.data.finance?.accounts;
-    const book = accounts && typeof accounts === 'object' && !Array.isArray(accounts) ? accounts[unit] : null;
-    return { daily: safeOpening(book?.daily), savings: safeOpening(book?.savings) };
+    return accounts && typeof accounts === 'object' && !Array.isArray(accounts) && accounts[unit] && typeof accounts[unit] === 'object' ? accounts[unit] : null;
+  }
+  function dailyOpening(unit) { return safeOpening(accountBook(unit)?.daily); }
+  function writeBuckets(list) {
+    if (!M.state.data.finance) M.state.data.finance = { entries: {} };
+    const accounts = M.state.data.finance.accounts;
+    if (!accounts || typeof accounts !== 'object' || Array.isArray(accounts)) M.state.data.finance.accounts = {};
+    M.state.data.finance.accounts[currency] = { daily: dailyOpening(currency), buckets: list };
+  }
+  // The list of savings jars for one currency. Older data stored a single number
+  // under `savings`, which becomes the default jar so nothing is lost.
+  function bucketsOf(unit) {
+    const book = accountBook(unit);
+    if (!book) return [];
+    if (Array.isArray(book.buckets)) {
+      const seen = new Set(), list = [];
+      for (const raw of book.buckets) {
+        if (!raw || typeof raw !== 'object') continue;
+        const id = typeof raw.id === 'string' && idPattern.test(raw.id) ? raw.id : '';
+        const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 16) : '';
+        if (!id || !name || seen.has(id)) continue;
+        seen.add(id);
+        list.push({ id, name, opening: safeOpening(raw.opening !== undefined ? raw.opening : raw.savings) });
+        if (list.length >= 20) break;
+      }
+      return list;
+    }
+    return typeof book.savings === 'number' ? [{ id: DEFAULT_BUCKET, name: '储蓄', opening: safeOpening(book.savings) }] : [];
+  }
+  function accountName(unit, key) {
+    if (key === DAILY) return '日常可用';
+    const parsed = parseAccountKey(key);
+    if (!parsed) return '未知账户';
+    const bucket = bucketsOf(unit).find((item) => item.id === parsed.id);
+    return bucket ? bucket.name : '未命名的储蓄';
   }
   // Balances are cumulative from the opening figures up to today. Anything dated
   // in the future stays out of them, exactly like the period statistics.
   function balances(unit) {
-    const starts = opening(unit);
+    const buckets = bucketsOf(unit);
     const today = M.todayISO();
-    let daily = starts.daily, savings = starts.savings;
+    let daily = dailyOpening(unit);
+    const sums = new Map(buckets.map((bucket) => [bucket.id, bucket.opening]));
+    const unknown = new Map();
+    const add = (key, cents) => {
+      if (key === DAILY) { daily += cents; return; }
+      const id = key.slice('savings:'.length);
+      if (sums.has(id)) sums.set(id, sums.get(id) + cents);
+      else unknown.set(id, (unknown.get(id) || 0) + cents);
+    };
     for (const item of entries()) {
       if (item.currency !== unit || item.date > today) continue;
       if (item.type === 'transfer') {
-        if (item.direction === 'to_savings') { daily -= item.cents; savings += item.cents; }
-        else { daily += item.cents; savings -= item.cents; }
-      } else if (accountOf(item) === 'savings') {
-        savings += item.type === 'income' ? item.cents : -item.cents;
+        const pair = transferKeys(item);
+        if (!pair) continue;
+        add(pair.from, -item.cents);
+        add(pair.to, item.cents);
       } else {
-        daily += item.type === 'income' ? item.cents : -item.cents;
+        add(entryAccountKey(item), item.type === 'income' ? item.cents : -item.cents);
       }
     }
-    return { daily, savings, total: daily + savings, opening: starts };
+    const list = buckets.map((bucket) => ({ ...bucket, balance: sums.get(bucket.id) }));
+    // A jar referenced by a record but missing from the list would silently eat
+    // the money, so it is shown instead of hidden.
+    for (const [id, balance] of unknown) list.push({ id, name: '未命名的储蓄', opening: 0, balance, orphan: true });
+    const savingsTotal = list.reduce((sum, bucket) => sum + bucket.balance, 0);
+    return { daily, list, savingsTotal, total: daily + savingsTotal, opening: { daily: dailyOpening(unit), buckets } };
   }
   function categoryPresets() {
     const list = M.state.data.finance?.categories;
@@ -138,14 +211,18 @@
     return `"${text.replace(/"/g, '""')}"`;
   }
   M.financeExportCSV = function (rows) {
-    const kind = (item) => item.type === 'transfer' ? (item.direction === 'to_savings' ? '转入储蓄' : '从储蓄取回') : item.type === 'income' ? '收入' : '支出';
+    const kind = (item) => {
+      if (item.type !== 'transfer') return item.type === 'income' ? '收入' : '支出';
+      const pair = transferKeys(item);
+      return pair ? `账户转移 ${accountName(item.currency, pair.from)} → ${accountName(item.currency, pair.to)}` : '账户转移';
+    };
     // Both times travel with the export: the one the money moved, and the one
     // the line was entered. Reconciliation needs the second to find a mistake.
     const entered = (item) => {
       const stamp = recordedAt(item);
       return stamp ? `${stamp.day} ${stamp.time}` : '';
     };
-    return '\ufeff' + [['日期', '发生时间', '记录时间', '类型', '金额', '币种', '分类', '账户', '备注'], ...rows.map(item => [item.date, clockOf(item.time), entered(item), kind(item), (item.cents / 100).toFixed(2), item.currency, item.category || '', item.type === 'transfer' ? '账户间' : accountOf(item) === 'savings' ? '储蓄' : '日常可用', item.note || ''])].map(row => row.map(csvField).join(',')).join('\r\n');
+    return '\ufeff' + [['日期', '发生时间', '记录时间', '类型', '金额', '币种', '分类', '账户', '备注'], ...rows.map(item => [item.date, clockOf(item.time), entered(item), kind(item), (item.cents / 100).toFixed(2), item.currency, item.category || '', item.type === 'transfer' ? '账户间' : accountName(item.currency, entryAccountKey(item)), item.note || ''])].map(row => row.map(csvField).join(',')).join('\r\n');
   };
   function parseCents(value, allowZero = false) {
     const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(value || '').trim());
@@ -270,7 +347,7 @@
       `支出时间分布：${stats.timeline.map(([date, value]) => `${date} ${money(value)}`).join('；') || '没有支出记录'}。`,
       comparison.canCompare && comparison.currentCount && comparison.previousCount ? `可比记录：${comparison.start} 至 ${comparison.end} 支出 ${money(comparison.currentExpense)}，${comparison.previousStart} 至 ${comparison.previousEnd} 支出 ${money(comparison.previousExpense)}。` : '没有足够的两周期记录进行比较。',
       !budget.invalid && (budget.total || budget.categories.length) ? `${budget.month} 月预算（按整月已发生支出）：${budget.total ? `总预算 ${money(budget.total)}、已记支出 ${money(budget.spent)}；` : ''}${budget.categories.map(item => `${item.name}预算 ${money(item.cents)}、已记支出 ${money(item.spent)}`).join('；')}。` : '',
-      `账户余额（截至今天，各币种分开）：日常可用 ${money(book.daily)}，储蓄 ${money(book.savings)}，合计 ${money(book.total)}；本周期有 ${stats.transferCount} 笔账户转移，共 ${money(stats.transferred)}，不计入收支。`,
+      `账户余额（截至今天，各币种分开）：日常可用 ${money(book.daily)}；${book.list.length ? book.list.map((bucket) => `${bucket.name} ${money(bucket.balance)}`).join('、') : '还没有储蓄账户'}；储蓄合计 ${money(book.savingsTotal)}，两边合计 ${money(book.total)}。本周期有 ${stats.transferCount} 笔账户转移，共 ${money(stats.transferred)}，不计入收支。`,
       stats.futureCount ? `其中 ${stats.futureCount} 笔日期尚未来到，请勿表述为已经发生。` : '',
       '仅反映手动记录的流水，缺失日期不代表没有消费；收入减支出仅为已记录净收支，不是真实余额。'
     ].join('\n');
@@ -291,9 +368,10 @@
     const comparisonBars = comparison.canCompare && comparison.currentCount && comparison.previousCount ? chartRows([[`本期 ${comparison.start} — ${comparison.end}`, comparison.currentExpense], [`前期 ${comparison.previousStart} — ${comparison.previousEnd}`, comparison.previousExpense]], 0) : '';
     const renderRow = (item) => {
       const moved = item.type === 'transfer';
-      const title = moved ? (item.direction === 'to_savings' ? '转入储蓄' : '从储蓄取回') : item.category;
-      const account = moved ? '' : accountOf(item) === 'savings' ? ' · 储蓄' : '';
-      const sign = moved ? (item.direction === 'to_savings' ? '→' : '←') : item.type === 'income' ? '+' : '−';
+      const pair = moved ? transferKeys(item) : null;
+      const title = moved ? (pair ? `${accountName(item.currency, pair.from)} → ${accountName(item.currency, pair.to)}` : '账户转移') : item.category;
+      const account = moved ? '' : accountName(item.currency, entryAccountKey(item)) === '日常可用' ? '' : ' · ' + accountName(item.currency, entryAccountKey(item));
+      const sign = moved ? (pair && pair.to !== DAILY ? '→' : '←') : item.type === 'income' ? '+' : '−';
       const cls = moved ? 'finance-moved' : item.type === 'income' ? 'finance-income' : '';
       return `<div class="finance-row${moved ? ' finance-row-transfer' : ''}" data-finance-record data-record-type="${a(item.type)}" data-record-category="${a(item.category || '')}" data-record-search="${a([title, item.category || '', item.note || '', item.date, stampLabel(item)].join(' ').toLocaleLowerCase())}"><div><strong>${h(title)}</strong><small title="${a(recordedAt(item) ? '记于 ' + recordedAt(item).day + ' ' + recordedAt(item).time : '')}">${h(stampLabel(item))}${account}${item.date > M.todayISO() ? ' · 未来日期' : ''}${item.note ? ' · ' + h(item.note) : ''}</small></div><b class="${cls}">${sign}${h(money(item.cents))}</b>${moved ? '' : `<button type="button" class="text-btn" data-finance-edit="${a(item.id)}">编辑</button>`}<button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></div>`;
     };
@@ -322,8 +400,10 @@
     const ring = donutChart(stats.categories, stats.expense);
     const bucketHref = (label) => label.length === 4 ? `#/finance/year/${label}-01-01` : label.length === 7 ? `#/finance/month/${label}-01` : `#/finance/day/${label}`;
     const trend = trendChart(stats.timeline, '当前周期还没有支出。', bucketHref);
-    const accountRows = entries().filter((item) => item.currency === currency && (item.type === 'transfer' || accountOf(item) === 'savings'))
+    const accountRows = entries().filter((item) => item.currency === currency && (item.type === 'transfer' || entryAccountKey(item) !== DAILY))
       .sort((x, y) => y.date.localeCompare(x.date) || String(y.createdAt).localeCompare(String(x.createdAt))).slice(0, 12);
+    const accountChoices = [{ key: DAILY, name: '日常可用', balance: book.daily }].concat(book.list.map((bucket) => ({ key: bucketKey(bucket.id), name: bucket.name, balance: bucket.balance })));
+    const accountOptionsHtml = (selectedKey) => accountChoices.map((item) => `<option value="${a(item.key)}"${item.key === selectedKey ? ' selected' : ''}>${h(item.name)} · ${h(money(item.balance))}</option>`).join('');
     const content = `<section class="finance-page">
       <header class="finance-head"><div><p class="review-kicker">MORROW · 账本</p><h1>收支，清清楚楚</h1><p>只统计账本中记录的金额</p></div>
         <label>查看币种 <select data-finance-currency>${currencies.map((c) => `<option ${currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label></header>
@@ -337,16 +417,16 @@
       <div data-mobile-panel="overview">
       <div class="finance-accounts-cards">
         <article class="finance-account-card"><span>日常可用</span><strong>${h(money(book.daily))}</strong><small>起始 ${h(money(book.opening.daily))} + 账本收支</small></article>
-        <article class="finance-account-card savings"><span>储蓄</span><strong>${h(money(book.savings))}</strong><small>起始 ${h(money(book.opening.savings))} + 转入与储蓄收支</small></article>
-        <article class="finance-account-card total"><span>两边合计</span><strong>${h(money(book.total))}</strong><small>本周期收入 ${h(money(stats.income))} · 支出 ${h(money(stats.expense))}</small></article>
+        ${book.list.map((bucket) => `<article class="finance-account-card savings${bucket.orphan ? ' is-orphan' : ''}"><span>${h(bucket.name)}</span><strong>${h(money(bucket.balance))}</strong><small>起始 ${h(money(bucket.opening))}${bucket.orphan ? ' · 账户已不在列表里' : ''}</small></article>`).join('')}
+        <article class="finance-account-card total"><span>两边合计</span><strong>${h(money(book.total))}</strong><small>储蓄合计 ${h(money(book.savingsTotal))} · 本期收支 ${h(money(stats.income))} / ${h(money(stats.expense))}</small></article>
+        <button type="button" class="finance-account-card is-add" data-finance-goto-accounts><span>＋</span><strong>新建储蓄账户</strong><small>给不同的目标分开存钱</small></button>
       </div>
       <form class="finance-transfer" data-finance-transfer>
-        <label>转账金额<input name="amount" inputmode="decimal" placeholder="0.00" required></label>
+        <label>从<select name="from">${accountOptionsHtml(DAILY)}</select></label>
+        <label>到<select name="to">${accountOptionsHtml(accountChoices[1] ? accountChoices[1].key : DAILY)}</select></label>
+        <label>金额<input name="amount" inputmode="decimal" placeholder="0.00" required></label>
         <label>备注<input name="note" maxlength="60" placeholder="选填"></label>
-        <div class="finance-transfer-actions">
-          <button class="btn primary small" type="submit" data-finance-direction="to_savings">存入储蓄</button>
-          <button class="btn ghost small" type="submit" data-finance-direction="from_savings">从储蓄取回</button>
-        </div>
+        <button class="btn primary small" type="submit">转移</button>
         <p role="status" data-finance-transfer-error></p>
       </form>
       <div class="finance-metrics"><div><span>已记支出</span><strong>${stats.occurredCount ? h(money(stats.expense)) : '—'}</strong></div><div><span>已记收入</span><strong>${stats.occurredCount ? h(money(stats.income)) : '—'}</strong></div><div><span>已记净收支</span><strong>${stats.occurredCount ? h(money(stats.income - stats.expense)) : '—'}</strong></div><div><span>已发生记录</span><strong>${stats.occurredCount} 笔</strong><small>${stats.activeDays} 天有记录</small></div></div>
@@ -358,7 +438,7 @@
       <section class="finance-panel"><h2>周期比较</h2>${comparisonBars}<p>${h(comparisonText)}</p><p>按相邻周期等长日期比较，今天尚未结束，不纳入比较；记录不完整会影响结果。</p></section></div>
       <section class="finance-panel" data-mobile-panel="entry"><h2>${saved ? '编辑一笔' : '记一笔'}</h2>${invalidLedger() ? '<p class="cloud-warning">账本数据格式无法识别，请先导出完整备份。</p>' : ''}<form data-finance-form class="finance-form">
         <label>收支<select name="type"><option value="expense" ${selected.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${selected.type === 'income' ? 'selected' : ''}>收入</option></select></label>
-        <label>账户<select name="account"><option value="daily" ${selected.account !== 'savings' ? 'selected' : ''}>日常可用</option><option value="savings" ${selected.account === 'savings' ? 'selected' : ''}>储蓄</option></select></label>
+        <label>账户<select name="account">${accountOptionsHtml(entryAccountKey(selected))}</select></label>
         <label>金额<input name="amount" type="text" inputmode="decimal" required placeholder="0.00" value="${selected.cents ? a((selected.cents / 100).toFixed(2)) : ''}"></label>
         <label>币种<select name="currency">${currencies.map((c) => `<option ${selected.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <label>日期<input name="date" type="date" required value="${a(selected.date)}"></label>
@@ -374,12 +454,19 @@
         <ul class="finance-category-list">${presets.length ? presets.map((name) => `<li><span>${h(name)}</span><button type="button" class="text-btn" data-finance-category-rename="${a(name)}">改名</button><button type="button" class="text-btn" data-finance-category-delete="${a(name)}">删除</button></li>`).join('') : '<li class="finance-empty">还没有预设分类。</li>'}</ul>
         <p class="finance-stat">预设只影响输入时的提示和这里的列表；改名或删除不会改动已经记下的流水。</p>
       </details></section>
-      <section class="finance-panel finance-accounts" data-mobile-panel="accounts"><h2>账户</h2><p>日常可用来自账本里的收支，储蓄只通过转账和储蓄自己的收支变化。两边按币种分开记录，只是账面，不会真的转账。</p>
-        <div class="finance-accounts-balances"><div><span>日常可用</span><strong>${h(money(book.daily))}</strong><small>起始 ${h(money(book.opening.daily))}</small></div><div><span>储蓄</span><strong>${h(money(book.savings))}</strong><small>起始 ${h(money(book.opening.savings))}</small></div><div><span>合计</span><strong>${h(money(book.total))}</strong></div></div>
-        <form data-finance-opening class="finance-form"><label>日常起始余额（${h(currency)}）<input name="daily" inputmode="decimal" value="${a((book.opening.daily / 100).toFixed(2))}"></label><label>储蓄起始余额<input name="savings" inputmode="decimal" value="${a((book.opening.savings / 100).toFixed(2))}"></label><button class="btn primary small" type="submit">保存起始余额</button></form><p role="status" data-finance-opening-error></p>
+      <section class="finance-panel finance-accounts" data-mobile-panel="accounts"><h2>账户</h2><p>日常可用装日常收支；储蓄账户可以有多个，给不同的目标分开存钱。它们之间可以互相转移，也能各自记收支。只是账面，不会真的转账。</p>
+        <div class="finance-accounts-balances"><div><span>日常可用</span><strong>${h(money(book.daily))}</strong><small>起始 ${h(money(book.opening.daily))}</small></div>${book.list.map((bucket) => `<div${bucket.orphan ? ' class="is-orphan"' : ''}><span>${h(bucket.name)}</span><strong>${h(money(bucket.balance))}</strong><small>起始 ${h(money(bucket.opening))}${bucket.orphan ? ' · 不在列表里' : ''}</small></div>`).join('')}<div><span>合计</span><strong>${h(money(book.total))}</strong></div></div>
+        <form data-finance-opening class="finance-form"><label>日常可用 起始（${h(currency)}）<input name="open:daily" inputmode="decimal" value="${a((book.opening.daily / 100).toFixed(2))}"></label>${book.list.filter((bucket) => !bucket.orphan).map((bucket) => `<label>${h(bucket.name)} 起始<input name="open:${a(bucket.id)}" inputmode="decimal" value="${a((bucket.opening / 100).toFixed(2))}"></label>`).join('')}<button class="btn primary small" type="submit">保存起始余额</button></form><p role="status" data-finance-opening-error></p>
         <p class="finance-stat">起始余额是开始记账那天你实际持有的钱；之后的变化都由流水算出，不会被悄悄改写。</p>
+        <h3 class="finance-subhead">储蓄账户 · ${book.list.length} 个</h3>
+        <ul class="finance-bucket-list">${book.list.length ? book.list.map((bucket) => `<li><span>${h(bucket.name)}</span><b>${h(money(bucket.balance))}</b>${bucket.orphan ? '<small>账户已不在列表里，但仍有流水引用它</small>' : `<button type="button" class="text-btn" data-finance-bucket-rename="${a(bucket.id)}">改名</button><button type="button" class="text-btn" data-finance-bucket-delete="${a(bucket.id)}">删除</button>`}</li>`).join('') : '<li class="finance-empty">还没有储蓄账户，下面可以开一个。</li>'}</ul>
+        <form data-finance-bucket-add class="finance-form"><label>新储蓄账户名称<input name="name" maxlength="16" required placeholder="例如 旅行基金"></label><label>起始余额<input name="opening" inputmode="decimal" placeholder="0.00"></label><button class="btn primary small" type="submit">开一个账户</button></form><p role="status" data-finance-bucket-error></p>
         <h3 class="finance-subhead">账户流水</h3>
-        <ul class="finance-account-list">${accountRows.map((item) => `<li><span>${h(stampLabel(item))} · ${h(item.type === 'transfer' ? (item.direction === 'to_savings' ? '转入储蓄' : '从储蓄取回') : (accountOf(item) === 'savings' ? '储蓄 ' : '') + (item.type === 'income' ? '收入' : '支出') + ' · ' + item.category)}</span><b class="${item.type === 'transfer' ? 'finance-moved' : item.type === 'income' ? 'finance-income' : ''}">${h(money(item.cents))}</b><button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></li>`).join('') || '<li class="finance-empty">还没有转账或储蓄收支。</li>'}</ul>
+        <ul class="finance-account-list">${accountRows.map((item) => {
+          const pair = item.type === 'transfer' ? transferKeys(item) : null;
+          const detail = pair ? `${accountName(item.currency, pair.from)} → ${accountName(item.currency, pair.to)}` : `${accountName(item.currency, entryAccountKey(item))} ${item.type === 'income' ? '收入' : '支出'} · ${item.category}`;
+          return `<li><span>${h(stampLabel(item))} · ${h(detail)}</span><b class="${item.type === 'transfer' ? 'finance-moved' : item.type === 'income' ? 'finance-income' : ''}">${h(money(item.cents))}</b><button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></li>`;
+        }).join('') || '<li class="finance-empty">还没有转账或储蓄收支。</li>'}</ul>
       </section>
       <section class="finance-panel" data-mobile-panel="records"><div class="section-head"><h2>流水</h2><button type="button" class="text-btn" data-finance-export ${stats.rows.length ? '' : 'disabled'}>导出当前范围</button></div><div class="finance-filters"><label>类型<select data-finance-filter-type><option value="all" ${filters.type === 'all' ? 'selected' : ''}>全部</option><option value="expense" ${filters.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${filters.type === 'income' ? 'selected' : ''}>收入</option><option value="transfer" ${filters.type === 'transfer' ? 'selected' : ''}>转账</option></select></label><label>查找<input type="search" data-finance-filter-query value="${a(filters.query)}" placeholder="分类、备注或日期"></label></div>${filters.category ? `<p class="finance-stat">分类：${h(filters.category)} <button type="button" class="text-btn" data-finance-category-clear>清除</button></p>` : ''}<p class="finance-stat">筛选只影响流水列表；统计和导出按所选时间段和币种计算。<span data-finance-count></span></p><div data-finance-records>${rows || '<p>这个周期还没有记录。</p>'}</div><p data-finance-no-match hidden>没有符合条件的流水。</p></section>
       <section class="finance-panel finance-ai" data-mobile-panel="partner"><h2>和回顾伙伴聊聊账本</h2><p>分析仅使用当前周期和所选币种的汇总数据。</p><div class="ai-prose finance-analysis" data-finance-analysis role="status" aria-live="polite">${cached ? M.renderMarkdown(cached) : h(stats.occurredCount ? '正在准备分析…' : '本周期还没有记录，你也可以先和我聊聊。')}</div>
@@ -532,6 +619,45 @@
       input.focus();
       return;
     }
+    const gotoAccounts = event.target.closest('[data-finance-goto-accounts]');
+    if (gotoAccounts?.hasAttribute('data-finance-goto-accounts') && M.state.route.name === 'finance') {
+      M.selectMobileSection?.('finance', 'accounts');
+      M.render({ scrollTop: false });
+      return;
+    }
+    const renameBucket = event.target.closest('[data-finance-bucket-rename]');
+    if (renameBucket?.hasAttribute('data-finance-bucket-rename') && M.state.route.name === 'finance') {
+      const id = renameBucket.dataset.financeBucketRename;
+      const buckets = bucketsOf(currency);
+      const bucket = buckets.find((item) => item.id === id);
+      if (!bucket) return;
+      const answer = typeof window.prompt === 'function' ? window.prompt('新的账户名称：', bucket.name) : null;
+      const name = String(answer || '').trim().slice(0, 16);
+      if (!name || name === bucket.name) return;
+      if (buckets.some((item) => item.id !== id && item.name === name)) { M.showToast?.('已经有同名账户了。'); return; }
+      writeBuckets(buckets.map((item) => ({ id: item.id, name: item.id === id ? name : item.name, opening: item.opening })));
+      M.saveFinance();
+      M.showToast?.('账户已改名，历史流水会跟着显示新名字。');
+      return;
+    }
+    const removeBucket = event.target.closest('[data-finance-bucket-delete]');
+    if (removeBucket?.hasAttribute('data-finance-bucket-delete') && M.state.route.name === 'finance') {
+      const id = removeBucket.dataset.financeBucketDelete;
+      const buckets = bucketsOf(currency);
+      const bucket = buckets.find((item) => item.id === id);
+      if (!bucket) return;
+      // Deleting a jar that still owns records would make that money vanish from
+      // every balance, so it is refused instead of silently losing it.
+      const used = entries().some((item) => item.currency === currency && (
+        (item.type === 'transfer' ? Boolean(transferKeys(item)) && (transferKeys(item).from === bucketKey(id) || transferKeys(item).to === bucketKey(id)) : entryAccountKey(item) === bucketKey(id))
+      ));
+      if (used) { M.showToast?.('这个账户还有流水，先删掉那些流水或把它们改到别的账户。'); return; }
+      if (!window.confirm(`删除「${bucket.name}」？它的起始余额 ${money(bucket.opening)} 会一起移除。`)) return;
+      writeBuckets(buckets.filter((item) => item.id !== id));
+      M.saveFinance();
+      M.showToast?.('账户已删除。');
+      return;
+    }
     const renameCategory = event.target.closest('[data-finance-category-rename]');
     if (renameCategory?.hasAttribute('data-finance-category-rename') && M.state.route.name === 'finance') {
       const from = renameCategory.dataset.financeCategoryRename;
@@ -605,45 +731,77 @@
       const error = form.querySelector('[data-finance-transfer-error]');
       const values = new FormData(form);
       const cents = parseCents(values.get('amount'));
-      // A submit button is not part of FormData, so the direction has to come
-      // from the button that was actually pressed.
-      const pressed = event.submitter && event.submitter.dataset ? event.submitter.dataset.financeDirection : '';
-      const direction = pressed === 'from_savings' ? 'from_savings' : 'to_savings';
+      const from = String(values.get('from') || '');
+      const to = String(values.get('to') || '');
       const note = String(values.get('note') || '').trim().slice(0, 60);
       if (invalidLedger()) { error.textContent = '账本数据格式无法识别，请先导出完整备份。'; return; }
       if (cents === null) { error.textContent = '请输入大于零、最多两位小数的金额。'; return; }
+      if (!parseAccountKey(from) || !parseAccountKey(to) || from === to) { error.textContent = '请选择两个不同的账户。'; return; }
       const book = balances(currency);
-      const source = direction === 'to_savings' ? book.daily : book.savings;
+      const source = from === DAILY ? book.daily : (book.list.find((bucket) => bucketKey(bucket.id) === from) || {}).balance;
+      if (!Number.isSafeInteger(source)) { error.textContent = '找不到要转出的账户，请刷新后重试。'; return; }
       if (cents > source) {
-        error.textContent = direction === 'to_savings'
-          ? `日常可用只有 ${money(book.daily)}，转不出 ${money(cents)}。`
-          : `储蓄只有 ${money(book.savings)}，取不回 ${money(cents)}。`;
+        error.textContent = `${accountName(currency, from)} 只有 ${money(source)}，转不出 ${money(cents)}。`;
         return;
       }
       if (!M.state.data.finance) M.state.data.finance = { entries: {} };
       if (!M.state.data.finance.entries) M.state.data.finance.entries = {};
       let id;
       do { id = M.uid('money'); } while (Object.prototype.hasOwnProperty.call(M.state.data.finance.entries, id));
-      M.state.data.finance.entries[id] = { id, type: 'transfer', direction, cents, currency, date: M.todayISO(), note, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      M.state.data.finance.entries[id] = { id, type: 'transfer', from, to, cents, currency, date: M.todayISO(), note, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       error.textContent = '';
       M.saveFinance();
-      M.showToast?.(direction === 'to_savings' ? `已把 ${money(cents)} 存进储蓄。` : `已从储蓄取回 ${money(cents)}。`);
+      M.showToast?.(`已把 ${money(cents)} 从${accountName(currency, from)}转到${accountName(currency, to)}。`);
       return;
     }
     if (form.matches('[data-finance-opening]')) {
       event.preventDefault();
       const error = form.parentElement?.querySelector('[data-finance-opening-error]');
       const values = new FormData(form);
-      const daily = parseCents(values.get('daily'), true);
-      const savings = parseCents(values.get('savings'), true);
-      if (daily === null || savings === null) { if (error) error.textContent = '请输入不小于零、最多两位小数的起始余额。'; return; }
+      const buckets = bucketsOf(currency);
+      const dailyRaw = parseCents(values.get('open:daily'), true);
+      if (dailyRaw === null) { if (error) error.textContent = '请输入不小于零、最多两位小数的起始余额。'; return; }
+      const openings = new Map();
+      for (const bucket of buckets) {
+        const value = parseCents(values.get(`open:${bucket.id}`), true);
+        if (value === null) { if (error) error.textContent = `「${bucket.name}」的起始余额不正确。`; return; }
+        openings.set(bucket.id, value);
+      }
       if (!M.state.data.finance) M.state.data.finance = { entries: {} };
       const accounts = M.state.data.finance.accounts;
       if (!accounts || typeof accounts !== 'object' || Array.isArray(accounts)) M.state.data.finance.accounts = {};
-      M.state.data.finance.accounts[currency] = { daily, savings };
+      M.state.data.finance.accounts[currency] = {
+        daily: dailyRaw,
+        buckets: buckets.map((bucket) => ({ id: bucket.id, name: bucket.name, opening: openings.get(bucket.id) }))
+      };
       if (error) error.textContent = '';
       M.saveFinance();
       M.showToast?.('起始余额已保存。');
+      return;
+    }
+    if (form.matches('[data-finance-bucket-add]')) {
+      event.preventDefault();
+      const error = form.parentElement?.querySelector('[data-finance-bucket-error]');
+      const values = new FormData(form);
+      const name = String(values.get('name') || '').trim().slice(0, 16);
+      const opening = parseCents(values.get('opening') || '0', true);
+      if (!name) { if (error) error.textContent = '给这个账户起个名字。'; return; }
+      if (opening === null) { if (error) error.textContent = '起始余额最多两位小数，不能为负。'; return; }
+      const buckets = bucketsOf(currency);
+      if (buckets.length >= 20) { if (error) error.textContent = '最多 20 个储蓄账户。'; return; }
+      if (buckets.some((bucket) => bucket.name === name)) { if (error) error.textContent = '已经有同名账户了。'; return; }
+      let id;
+      do { id = M.uid('sav'); } while (buckets.some((bucket) => bucket.id === id));
+      if (!M.state.data.finance) M.state.data.finance = { entries: {} };
+      const accounts = M.state.data.finance.accounts;
+      if (!accounts || typeof accounts !== 'object' || Array.isArray(accounts)) M.state.data.finance.accounts = {};
+      M.state.data.finance.accounts[currency] = {
+        daily: dailyOpening(currency),
+        buckets: [...buckets.map((bucket) => ({ id: bucket.id, name: bucket.name, opening: bucket.opening })), { id, name, opening }]
+      };
+      if (error) error.textContent = '';
+      M.saveFinance();
+      M.showToast?.(`已开一个「${name}」账户。`);
       return;
     }
     if (form.matches('[data-finance-category-form]')) {
@@ -693,7 +851,9 @@
     const category = String(values.get('category')).trim();
     const kind = String(values.get('type'));
     const unit = String(values.get('currency'));
-    const account = values.get('account') === 'savings' ? 'savings' : 'daily';
+    const accountKey = parseAccountKey(String(values.get('account') || DAILY)) || parseAccountKey(DAILY);
+    const account = accountKey.kind === 'savings' ? 'savings' : 'daily';
+    const savingsId = accountKey.kind === 'savings' ? accountKey.id : undefined;
     const rawTime = String(values.get('time') || '').trim();
     const time = clockOf(rawTime);
     if (!match || cents <= 0 || !category || !currencies.includes(unit) || !['income', 'expense'].includes(kind) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || M.isoLocal(M.parseISO(date)) !== date) {
@@ -721,7 +881,7 @@
       form.parentElement.querySelector('[data-finance-form-error]').textContent = '这笔记录已发生变化，请返回流水后重新编辑。';
       return;
     }
-    M.state.data.finance.entries[id] = { id, type: kind, account, cents, currency: unit, date, time, category, note: String(values.get('note')).trim(), createdAt: old?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
+    M.state.data.finance.entries[id] = { id, type: kind, account, ...(savingsId ? { savingsId } : {}), cents, currency: unit, date, time, category, note: String(values.get('note')).trim(), createdAt: old?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
     // A category the user actually used becomes a preset, so the next entry is a
     // single tap instead of typing it again.
     if (!categoryPresets().includes(category)) saveCategories([...categoryPresets(), category]);
