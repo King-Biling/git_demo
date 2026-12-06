@@ -406,7 +406,7 @@
     const accountOptionsHtml = (selectedKey) => accountChoices.map((item) => `<option value="${a(item.key)}"${item.key === selectedKey ? ' selected' : ''}>${h(item.name)} · ${h(money(item.balance))}</option>`).join('');
     const content = `<section class="finance-page">
       <header class="finance-head"><div><p class="review-kicker">MORROW · 账本</p><h1>收支，清清楚楚</h1><p>只统计账本中记录的金额</p></div>
-        <label>查看币种 <select data-finance-currency>${currencies.map((c) => `<option ${currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label></header>
+        <div class="finance-head-tools"><a class="btn ghost small" href="quick.html" target="_blank" rel="noopener">快速记账</a><label>查看币种 <select data-finance-currency>${currencies.map((c) => `<option ${currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label></div></header>
       ${invalidEntryCount() ? `<p class="cloud-warning" role="alert">${invalidEntryCount()} 笔记录的格式无法识别，未计入统计；原始数据仍保留，请先导出完整备份。</p>` : ''}
       <div data-mobile-group="finance" data-mobile-default="overview">
       ${M.views._helpers.mobileSectionNav([['overview', '总览'], ['entry', '记账'], ['records', '流水'], ['accounts', '账户'], ['partner', '伙伴']])}

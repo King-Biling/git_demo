@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3eee4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="记一笔">
+<meta name="robots" content="noindex">
+<title>记一笔 · MORROW</title>
+<link rel="icon" href="assets/morrow.ico" sizes="any">
+<style>
+:root{--paper:#f3eee4;--paper-2:#faf7ef;--paper-3:#e9e1d2;--ink:#1b1a17;--ink-2:#4c473d;--muted:#706858;--faint:#817764;--line:rgba(27,26,23,.13);--line-strong:rgba(27,26,23,.26);--red:#b4442c;--green:#55735a;--serif:"Noto Serif SC","Songti SC",STSong,SimSun,serif;--ui:"Segoe UI Variable","Segoe UI","Noto Sans SC","Microsoft YaHei",sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%}
+body{background:var(--paper);color:var(--ink);font:15px/1.6 var(--ui);-webkit-text-size-adjust:100%}
+main{max-width:520px;margin:0 auto;padding:20px 18px calc(28px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:18px}
+h1{margin:0;font:400 22px var(--serif)}
+header a{color:var(--faint);font-size:12px;text-decoration:none}
+.amount{display:flex;align-items:center;gap:10px;padding:14px 18px;border:1px solid var(--line-strong);background:var(--paper-2);border-radius:14px}
+.amount span{color:var(--faint);font-size:20px}
+.amount input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:400 34px/1.2 var(--serif);text-align:right;outline:none;font-variant-numeric:tabular-nums}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--paper-2)}
+.seg button{border:0;border-radius:9px;padding:11px 0;background:transparent;color:var(--ink-2);font:500 15px var(--ui);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.seg button[aria-pressed="true"].income{background:var(--green)}
+label.field{display:grid;gap:5px;font-size:12px;color:var(--muted)}
+select,input[type=text],input[type=date]{width:100%;padding:11px 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--paper-2);color:var(--ink);font:15px var(--ui)}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:6px}
+.chip{padding:8px 13px;border:1px solid var(--line);border-radius:999px;background:var(--paper-2);color:var(--ink-2);font:500 14px var(--ui);cursor:pointer}
+.chip.is-on{background:rgba(180,68,44,.12);border-color:rgba(180,68,44,.42);color:var(--red)}
+.save{width:100%;margin-top:20px;padding:16px;border:0;border-radius:14px;background:var(--ink);color:var(--paper);font:600 17px var(--ui);cursor:pointer}
+.save:disabled{opacity:.5}
+.status{min-height:22px;margin:12px 2px 0;font-size:13px;color:var(--muted)}
+.status.ok{color:var(--green)}
+.status.bad{color:var(--red)}
+.hint{margin-top:18px;font-size:12px;color:var(--faint);line-height:1.7}
+.gate{display:grid;gap:10px}
+.gate input{width:100%;padding:12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--paper-2);color:var(--ink);font:15px var(--ui)}
+.gate button{padding:13px;border:0;border-radius:11px;background:var(--ink);color:var(--paper);font:600 15px var(--ui)}
+.gate p{margin:0;font-size:13px;color:var(--muted)}
+@media (prefers-color-scheme:dark){:root{--paper:#141310;--paper-2:#1b1915;--paper-3:#242118;--ink:#eee7d7;--ink-2:#c9c0ae;--muted:#948a77;--faint:#6c6353;--line:rgba(238,231,215,.12);--line-strong:rgba(238,231,215,.26);--red:#d97558;--green:#8fb69a}body{color-scheme:dark}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>记一笔</h1>
+    <a href="./" id="full">完整手帐</a>
+  </header>
+  <div id="app"><p class="status">正在读取…</p></div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var BASE = 'https://vbeohpzvkostbxthmosf.supabase.co';
+  var KEY = 'sb_publishable_ZLLnnKQe6JQmjqsEq6OkZg_Kxqkh2iU';
+  var SESSION = 'morrow.cloud.session.v1';
+  var CURRENCIES = ['CNY', 'USD', 'EUR', 'GBP'];
+  var root = document.getElementById('app');
+  var status = null;
+  var state = { session: null, doc: null, revision: 0, type: 'expense', category: '', draft: null };
+
+  function readSession() {
+    try { var raw = localStorage.getItem(SESSION); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+  }
+  function saveSession(payload) {
+    var value = {
+      access_token: payload.access_token, refresh_token: payload.refresh_token,
+      user: { id: payload.user.id, email: payload.user.email || '' },
+      expires_at: payload.expires_at || Math.floor(Date.now() / 1000) + (Number(payload.expires_in) || 3600)
+    };
+    localStorage.setItem(SESSION, JSON.stringify(value));
+    return value;
+  }
+  function request(path, options) {
+    options = options || {};
+    var headers = { apikey: KEY, 'Content-Type': 'application/json' };
+    if (options.token) headers.Authorization = 'Bearer ' + options.token;
+    return fetch(BASE + path, { method: options.method || 'GET', headers: headers, body: options.body, cache: 'no-store' })
+      .then(function (res) {
+        return res.text().then(function (text) {
+          var body = null;
+          try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
+          if (!res.ok) {
+            var error = new Error((body && (body.message || body.msg)) || '云端暂时没有响应（' + res.status + '）');
+            error.status = res.status;
+            throw error;
+          }
+          return body;
+        });
+      });
+  }
+  function refresh() {
+    var session = state.session;
+    if (!session) return Promise.reject(new Error('请先登录。'));
+    if (Number(session.expires_at) > Date.now() / 1000 + 60) return Promise.resolve(session.access_token);
+    return request('/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST', body: JSON.stringify({ refresh_token: session.refresh_token })
+    }).then(function (payload) {
+      state.session = saveSession(payload);
+      return state.session.access_token;
+    });
+  }
+  function authed(path, options) {
+    options = options || {};
+    return refresh().then(function (token) {
+      return request(path, { method: options.method, body: options.body, token: token }).catch(function (error) {
+        if (error.status !== 401) throw error;
+        var stale = state.session;
+        return request('/auth/v1/token?grant_type=refresh_token', {
+          method: 'POST', body: JSON.stringify({ refresh_token: stale.refresh_token })
+        }).then(function (payload) {
+          state.session = saveSession(payload);
+          return request(path, { method: options.method, body: options.body, token: state.session.access_token });
+        });
+      });
+    });
+  }
+  function loadDocument() {
+    return authed('/rest/v1/morrow_sync_documents?select=data,revision&user_id=eq.' + encodeURIComponent(state.session.user.id) + '&limit=1')
+      .then(function (rows) {
+        var row = Array.isArray(rows) && rows[0];
+        state.doc = row && row.data ? row.data : null;
+        state.revision = row && Number.isSafeInteger(Number(row.revision)) ? Number(row.revision) : 0;
+        return state;
+      });
+  }
+  function uid() { return 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function today() {
+    var now = new Date();
+    var pad = function (n) { return String(n).padStart(2, '0'); };
+    return now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+  }
+  function money(cents, currency) {
+    try { return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: currency || 'CNY' }).format(cents / 100); }
+    catch (e) { return (cents / 100).toFixed(2); }
+  }
+  function categories(doc) {
+    var finance = doc && doc.finance;
+    var presets = finance && Array.isArray(finance.categories) ? finance.categories.filter(function (name) { return typeof name === 'string' && name.trim(); }) : [];
+    if (!presets.length && finance && finance.entries) {
+      presets = [];
+    }
+    var counts = new Map();
+    var entries = finance && finance.entries ? Object.values(finance.entries) : [];
+    entries.forEach(function (item) {
+      if (!item || item.deletedAt || typeof item.category !== 'string' || !item.category.trim()) return;
+      if (item.date && item.date.slice(0, 7) !== today().slice(0, 7)) return;
+      counts.set(item.category, (counts.get(item.category) || 0) + 1);
+    });
+    var recent = Array.from(counts.entries()).sort(function (a, b) { return b[1] - a[1]; }).map(function (pair) { return pair[0]; });
+    var list = [];
+    recent.slice(0, 6).concat(presets.length ? presets : ['餐饮', '交通', '日用', '购物', '住房', '其他']).forEach(function (name) {
+      if (list.indexOf(name) < 0 && list.length < 14) list.push(name);
+    });
+    return list;
+  }
+  function accounts(doc) {
+    var finance = doc && doc.finance;
+    var book = finance && finance.accounts && finance.accounts[state.draft.currency];
+    var list = [{ key: 'daily', name: '日常可用' }];
+    if (book) {
+      var buckets = Array.isArray(book.buckets) ? book.buckets : (typeof book.savings === 'number' ? [{ id: 's_default', name: '储蓄' }] : []);
+      buckets.forEach(function (bucket) {
+        if (bucket && typeof bucket.id === 'string' && typeof bucket.name === 'string') list.push({ key: 'savings:' + bucket.id, name: bucket.name, savingsId: bucket.id });
+      });
+    }
+    return list;
+  }
+  function parseAmount(value) {
+    var match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(value || '').trim());
+    if (!match) return null;
+    var cents = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
+    return cents > 0 ? cents : null;
+  }
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function params() {
+    var search = new URLSearchParams(location.search);
+    return {
+      amount: search.get('amount') || '',
+      type: search.get('type') === 'income' ? 'income' : 'expense',
+      category: search.get('cat') || search.get('category') || '',
+      note: search.get('note') || '',
+      account: search.get('account') || 'daily'
+    };
+  }
+
+  function setStatus(text, tone) {
+    if (!status) return;
+    status.textContent = text || '';
+    status.className = 'status' + (tone ? ' ' + tone : '');
+  }
+
+  function loginView(message) {
+    root.innerHTML = '<form class="gate" id="gate"><p>' + esc(message || '先登录一次，之后这个图标就一直是登录状态。') + '</p>'
+      + '<input type="email" name="email" placeholder="邮箱" autocomplete="username" required>'
+      + '<input type="password" name="password" placeholder="密码" autocomplete="current-password" required>'
+      + '<button type="submit">登录</button>'
+      + '<p id="gate-status" class="status"></p></form>';
+    root.querySelector('#gate').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var form = event.target;
+      var email = form.elements.email.value.trim();
+      var password = form.elements.password.value;
+      var note = root.querySelector('#gate-status');
+      note.textContent = '正在登录…';
+      request('/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email: email, password: password }) })
+        .then(function (payload) {
+          if (!payload || !payload.access_token) throw new Error('登录信息不完整。');
+          state.session = saveSession(payload);
+          boot();
+        })
+        .catch(function (error) { note.textContent = error.status === 400 ? '邮箱或密码不正确。' : (error.message || '登录失败。'); });
+    });
+  }
+
+  function entryView(prefill) {
+    var p = prefill || params();
+    state.draft = {
+      type: p.type,
+      category: p.category,
+      currency: 'CNY',
+      accountKey: p.account,
+      amount: p.amount,
+      note: p.note
+    };
+    var list = categories(state.doc);
+    if (!state.draft.category && list.length) state.draft.category = list[0];
+    var options = accounts(state.doc);
+    var current = options.some(function (item) { return item.key === state.draft.accountKey; }) ? state.draft.accountKey : 'daily';
+    root.innerHTML = '<div class="amount"><span>¥</span><input id="amount" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="0.00" value="' + esc(state.draft.amount) + '"></div>'
+      + '<div class="seg" role="group" aria-label="类型"><button type="button" data-type="expense" aria-pressed="' + (state.draft.type === 'expense') + '">支出</button><button type="button" class="income" data-type="income" aria-pressed="' + (state.draft.type === 'income') + '">收入</button></div>'
+      + '<div class="chips" id="chips">' + list.map(function (name) { return '<button type="button" class="chip' + (name === state.draft.category ? ' is-on' : '') + '" data-cat="' + esc(name) + '">' + esc(name) + '</button>'; }).join('') + '</div>'
+      + '<div class="row" style="margin-top:14px;grid-template-columns:1fr 1fr">'
+      + '<label class="field">账户<select id="account">' + options.map(function (item) { return '<option value="' + esc(item.key) + '"' + (item.key === current ? ' selected' : '') + '>' + esc(item.name) + '</option>'; }).join('') + '</select></label>'
+      + '<label class="field">币种<select id="currency">' + CURRENCIES.map(function (code) { return '<option' + (code === state.draft.currency ? ' selected' : '') + '>' + code + '</option>'; }).join('') + '</select></label>'
+      + '</div>'
+      + '<label class="field" style="margin-top:12px">备注<input id="note" type="text" maxlength="120" placeholder="选填" value="' + esc(state.draft.note) + '"></label>'
+      + '<button class="save" id="save" type="button">保存</button>'
+      + '<p class="status" id="status"></p>'
+      + '<p class="hint">保存后会直接写进云端账本，桌面端下次打开就能看到。点上面的分类可以换，也可以先不选。</p>';
+    status = root.querySelector('#status');
+    var amountInput = root.querySelector('#amount');
+    root.querySelector('#chips').addEventListener('click', function (event) {
+      var chip = event.target.closest('[data-cat]');
+      if (!chip) return;
+      state.draft.category = chip.getAttribute('data-cat');
+      Array.prototype.forEach.call(root.querySelectorAll('[data-cat]'), function (node) {
+        node.classList.toggle('is-on', node === chip);
+      });
+    });
+    root.querySelector('.seg').addEventListener('click', function (event) {
+      var button = event.target.closest('[data-type]');
+      if (!button) return;
+      state.draft.type = button.getAttribute('data-type');
+      Array.prototype.forEach.call(root.querySelectorAll('[data-type]'), function (node) {
+        node.setAttribute('aria-pressed', String(node === button));
+      });
+    });
+    root.querySelector('#save').addEventListener('click', submit);
+    amountInput.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') submit();
+    });
+    setTimeout(function () { amountInput.focus(); }, 60);
+  }
+
+  function submit() {
+    var button = root.querySelector('#save');
+    var cents = parseAmount(root.querySelector('#amount').value);
+    if (!cents) { setStatus('请输入大于零的金额，最多两位小数。', 'bad'); return; }
+    var category = state.draft.category || '其他';
+    var accountKey = root.querySelector('#account').value;
+    var currency = root.querySelector('#currency').value;
+    var note = root.querySelector('#note').value.trim().slice(0, 120);
+    var savingsId = accountKey.indexOf('savings:') === 0 ? accountKey.slice(8) : '';
+    button.disabled = true;
+    setStatus('正在保存…');
+    var attempt = 0;
+    function once() {
+      attempt += 1;
+      return loadDocument().then(function () {
+        var doc = state.doc || {};
+        if (!doc.finance || typeof doc.finance !== 'object') doc.finance = {};
+        if (!doc.finance.entries || typeof doc.finance.entries !== 'object' || Array.isArray(doc.finance.entries)) doc.finance.entries = {};
+        var id = uid();
+        doc.finance.entries[id] = {
+          id: id,
+          type: state.draft.type,
+          account: savingsId ? 'savings' : 'daily',
+          cents: cents,
+          currency: currency,
+          date: today(),
+          category: category,
+          note: note,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        if (savingsId) doc.finance.entries[id].savingsId = savingsId;
+        var presets = Array.isArray(doc.finance.categories) ? doc.finance.categories.slice() : null;
+        if (!presets) presets = ['餐饮', '交通', '日用', '购物', '住房', '其他'];
+        if (presets.indexOf(category) < 0) presets.push(category);
+        doc.finance.categories = presets.slice(0, 200);
+        return authed('/rest/v1/rpc/morrow_save_document', {
+          method: 'POST',
+          body: JSON.stringify({ p_data: doc, p_expected_revision: state.revision })
+        }).then(function (rows) {
+          if (Array.isArray(rows) && rows[0] && Number(rows[0].revision) >= 1) return rows[0];
+          if (attempt >= 3) throw new Error('云端同时有别的修改，请再试一次。');
+          return once();
+        });
+      });
+    }
+    once().then(function () {
+      button.disabled = false;
+      setStatus('已记下 ' + money(cents, currency) + ' · ' + category, 'ok');
+      root.querySelector('#amount').value = '';
+      root.querySelector('#note').value = '';
+      state.draft.amount = '';
+      setTimeout(function () { root.querySelector('#amount').focus(); }, 300);
+    }).catch(function (error) {
+      button.disabled = false;
+      setStatus(error.message || '保存失败，请重试。', 'bad');
+    });
+  }
+
+  function boot() {
+    root.innerHTML = '<p class="status">正在读取账本…</p>';
+    loadDocument().then(function () {
+      entryView();
+    }).catch(function (error) {
+      if (error.status === 401 || error.status === 403) { loginView('登录已失效，请重新登录一次。'); return; }
+      root.innerHTML = '<p class="status bad">' + esc(error.message || '读取失败') + '</p><button class="save" id="retry" type="button">重试</button>';
+      root.querySelector('#retry').addEventListener('click', boot);
+    });
+  }
+
+  state.session = readSession();
+  if (!state.session || !state.session.user) loginView('第一次用，先登录一次；之后打开就直接是记账框。');
+  else boot();
+
+  var full = document.getElementById('full');
+  if (full) full.addEventListener('click', function () { location.href = './'; });
+})();
+</script>
+</body>
+</html>
