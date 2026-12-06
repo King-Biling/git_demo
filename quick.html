@@ -54,12 +54,17 @@ main{max-width:520px;margin:0 auto;padding:18px 16px calc(30px + env(safe-area-i
 .seg button[aria-pressed="true"].income{background:var(--green)}
 
 /* category chips: one tidy row that scrolls */
-.chips-scroll{margin:14px -16px 0;padding:0 16px;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.chips-scroll{margin:14px -16px 0;padding:0 16px;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 26px),transparent)}
 .chips-scroll::-webkit-scrollbar{display:none}
 .chips{display:flex;gap:8px;width:max-content;padding:2px 0}
 .chip{padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:var(--paper);color:var(--ink-2);font:500 14px var(--ui);cursor:pointer;white-space:nowrap;transition:background .16s var(--ease),border-color .16s var(--ease),color .16s var(--ease)}
 .chip:active{transform:scale(.97)}
 .chip.is-on{background:var(--red-soft);border-color:rgba(180,68,44,.4);color:var(--red)}
+.chip-add{border-style:dashed;color:var(--faint)}
+.chip-ok{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.newcat{display:flex;gap:8px;align-items:center}
+.newcat input{width:150px;padding:8px 13px;border-radius:999px;border:1px solid var(--line-strong);background:var(--paper);color:var(--ink);font:14px var(--ui);outline:none}
+.newcat input:focus{border-color:var(--red)}
 
 /* fields */
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
@@ -87,6 +92,11 @@ select:focus,input:focus{border-color:var(--line-strong)}
 .recent b{font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
 .recent .in{color:var(--green)}
 .recent .move{color:var(--faint)}
+
+/* The generic field rule below would otherwise win over .amount-line input:
+   same specificity, later in the sheet. This one outranks it. */
+.amount-line input[type=text]{width:min(230px,64%);padding:0;border:0;border-radius:0;background:transparent;color:var(--ink);font:400 38px/1.15 var(--serif);text-align:center;font-variant-numeric:tabular-nums}
+.amount-line input[type=text]::placeholder{color:var(--paper-4)}
 
 /* save + feedback */
 .save{width:100%;margin-top:18px;padding:15px;border:0;border-radius:13px;background:var(--ink);color:var(--paper);font:600 16px var(--ui);cursor:pointer;transition:opacity .18s var(--ease),transform .18s var(--ease)}
@@ -334,6 +344,45 @@ select:focus,input:focus{border-color:var(--line-strong)}
     });
   }
 
+  function chipList() {
+    var list = categories();
+    if (state.draft && state.draft.category && list.indexOf(state.draft.category) < 0) list.unshift(state.draft.category);
+    return list;
+  }
+  function chipsHtml(list) {
+    var names = list || chipList();
+    return names.map(function (name) {
+      return '<button type="button" class="chip' + (name === state.draft.category ? ' is-on' : '') + '" data-cat="' + esc(name) + '">' + esc(name) + '</button>';
+    }).join('') + '<button type="button" class="chip chip-add" id="addCat" aria-label="新建分类">＋ 新分类</button>';
+  }
+  function renderChips() {
+    var box = root.querySelector('#chips');
+    if (box) box.innerHTML = chipsHtml();
+  }
+  // Adding a category here writes it into the same presets list the desktop app
+  // uses, so it is there the next time either one opens.
+  function openNewCategory() {
+    var box = root.querySelector('#chips');
+    if (!box) return;
+    box.innerHTML = '<span class="newcat"><input id="newCat" type="text" maxlength="32" placeholder="新分类" enterkeyhint="done">'
+      + '<button type="button" class="chip chip-ok" id="newCatOk">确定</button>'
+      + '<button type="button" class="chip" id="newCatCancel">取消</button></span>';
+    var field = box.querySelector('#newCat');
+    field.focus();
+    function commit() {
+      var name = field.value.trim().slice(0, 32);
+      if (!name) { renderChips(); return; }
+      state.draft.category = name;
+      renderChips();
+    }
+    box.querySelector('#newCatOk').addEventListener('click', commit);
+    box.querySelector('#newCatCancel').addEventListener('click', renderChips);
+    field.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') { event.preventDefault(); commit(); }
+      if (event.key === 'Escape') renderChips();
+    });
+  }
+
   function entryView() {
     var p = params();
     state.draft = {
@@ -353,9 +402,7 @@ select:focus,input:focus{border-color:var(--line-strong)}
       + '<div class="seg" role="group" aria-label="类型">'
       + '<button type="button" data-type="expense" aria-pressed="' + (state.draft.type === 'expense') + '">支出</button>'
       + '<button type="button" class="income" data-type="income" aria-pressed="' + (state.draft.type === 'income') + '">收入</button></div>'
-      + '<div class="chips-scroll"><div class="chips" id="chips">' + list.map(function (name) {
-          return '<button type="button" class="chip' + (name === state.draft.category ? ' is-on' : '') + '" data-cat="' + esc(name) + '">' + esc(name) + '</button>';
-        }).join('') + '</div></div>'
+      + '<div class="chips-scroll"><div class="chips" id="chips">' + chipsHtml(list) + '</div></div>'
       + '<div class="grid2">'
       + '<label class="field">账户<select id="account">' + options.map(function (item) {
           return '<option value="' + esc(item.key) + '"' + (item.key === current ? ' selected' : '') + '>' + esc(item.name) + '</option>';
@@ -375,6 +422,7 @@ select:focus,input:focus{border-color:var(--line-strong)}
     input = root.querySelector('#amount');
 
     root.querySelector('#chips').addEventListener('click', function (event) {
+      if (event.target.closest('#addCat')) { openNewCategory(); return; }
       var chip = event.target.closest('[data-cat]');
       if (!chip) return;
       state.draft.category = chip.getAttribute('data-cat');
@@ -446,12 +494,7 @@ select:focus,input:focus{border-color:var(--line-strong)}
     }).join('');
   }
   function repaintLists() {
-    var chips = root.querySelector('#chips');
-    if (chips) {
-      chips.innerHTML = categories().map(function (name) {
-        return '<button type="button" class="chip' + (name === state.draft.category ? ' is-on' : '') + '" data-cat="' + esc(name) + '">' + esc(name) + '</button>';
-      }).join('');
-    }
+    renderChips();
     var select = root.querySelector('#account');
     if (select) {
       var previous = select.value;
