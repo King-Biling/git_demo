@@ -70,7 +70,6 @@
     return ['income', 'expense'].includes(entry.type) && (entry.account === undefined || entry.account === 'daily' || entry.account === 'savings')
       && typeof entry.category === 'string' && Boolean(entry.category.trim());
   }
-  function accountOf(entry) { return entry.type === 'transfer' ? null : entryAccountKey(entry); }
   function entries() {
     const ledger = M.state.data.finance;
     if (!ledger || !ledger.entries || typeof ledger.entries !== 'object' || Array.isArray(ledger.entries)) return [];
