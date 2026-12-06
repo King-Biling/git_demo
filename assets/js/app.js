@@ -1195,6 +1195,7 @@
       { id: 'go-today', label: '去今日 · 执行今天', hint: '2', icon: 'sun', action: 'nav', hash: '#/today', keywords: 'today' },
       { id: 'go-archive', label: '去日签墙', hint: '3', icon: 'archive', action: 'nav', hash: '#/archive', keywords: 'archive days' },
       { id: 'go-review', label: '打开回顾', hint: '4', icon: 'chart', action: 'nav', hash: '#/review', keywords: 'review week month year 回顾' },
+      { id: 'go-finance', label: '打开账本', hint: '5', icon: 'wallet', action: 'nav', hash: '#/finance', keywords: 'finance money ledger 账本 收支' },
       { id: 'new-task', label: '新建一项安排', hint: 'N', icon: 'plus', action: 'new-task', keywords: 'add new task' },
       { id: 'focus', label: '开始专注当前任务', hint: 'F', icon: 'focus', action: 'focus', keywords: 'focus timer' },
       { id: 'seal', label: '封存今天', hint: 'S', icon: 'archive', action: 'seal', keywords: 'seal archive today' },
@@ -1655,6 +1656,11 @@
     if (key === '4') {
       event.preventDefault();
       go('#/review');
+      return;
+    }
+    if (key === '5') {
+      event.preventDefault();
+      go('#/finance');
       return;
     }
     if (key === 'ArrowLeft' && (S.route.name === 'plan' || S.route.name === 'day')) {

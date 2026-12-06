@@ -74,7 +74,7 @@
       <div class="section-head"><h2>为你主动回顾</h2></div>
       <div class="review-auto" data-auto-review data-review-type="range" data-review-start="${a(key)}" data-auto-eligible="${eligible && !demo}">
         <div class="review-auto-heading"><strong>这段时间的观察</strong>${ai && !demo ? '<button type="button" class="text-btn" data-auto-toggle>暂停自动分析</button>' : ''}</div>
-        <p class="review-auto-disclosure">${demo ? '示例模式不会发送记录。' : ai ? '分析会使用下方可查看的参考记录，并可能产生模型费用。' : '在设置中启用回顾伙伴后，可结合这段时间的记录进行分析。'}</p>
+        ${M.views._helpers.hint(demo ? '示例模式不会发送记录。' : ai ? '分析会使用下方可查看的参考记录，并可能产生模型费用。' : '在设置中启用回顾伙伴后，可结合这段时间的记录进行分析。', '关于这段分析')}
         <div class="review-auto-output ai-prose" data-auto-output aria-live="polite">${eligible ? '正在准备分析…' : '有记录后，这里会整理值得关注的变化。'}</div>
         <div class="review-auto-actions"><button type="button" class="text-btn" data-auto-preview>查看参考记录</button>${ai && !demo ? '<button type="button" class="text-btn" data-auto-refresh>重新分析</button><span data-auto-status></span>' : ''}</div>
       </div>
@@ -166,7 +166,7 @@
     const partner = `<section class="review-panel"><div class="section-head"><h2>回看这一路</h2></div>
       <div class="review-auto" data-auto-review data-review-type="history" data-review-start="all" data-auto-eligible="${eligible && !demo}">
         <div class="review-auto-heading"><strong>从过往记录中发现</strong>${ai && !demo ? '<button type="button" class="text-btn" data-auto-toggle>暂停自动分析</button>' : ''}</div>
-        <p class="review-auto-disclosure">${demo ? '示例模式不会发送记录。' : ai ? '会使用下方可查看的历史统计与抽样记录，可能产生模型费用。' : '在设置中启用回顾伙伴后，可结合历史记录进行分析。'}</p>
+        ${M.views._helpers.hint(demo ? '示例模式不会发送记录。' : ai ? '会使用下方可查看的历史统计与抽样记录，可能产生模型费用。' : '在设置中启用回顾伙伴后，可结合历史记录进行分析。', '关于这段分析')}
         <div class="review-auto-output ai-prose" data-auto-output aria-live="polite">${eligible ? '正在准备分析…' : '有记录后，这里会整理值得关注的变化。'}</div>
         <div class="review-auto-actions"><button type="button" class="text-btn" data-auto-preview>查看参考记录</button>${ai && !demo ? '<button type="button" class="text-btn" data-auto-refresh>重新分析</button><span data-auto-status></span>' : ''}</div>
       </div><details class="review-ai"><summary>聊聊过去这段时间</summary>

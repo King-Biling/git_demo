@@ -431,7 +431,7 @@
               <span class="quick-preview" data-role="quick-preview"></span>
               <button class="quick-submit" type="submit" aria-label="添加安排">添加 ${icon('arrowRight')}</button>
             </form>
-            <p class="syntax-hint">支持 #研究 / @钢琴 指定领域，45m / 1.5h 指定时长，20:30 指定时间</p>
+            <p class="syntax-hint">快速添加：${hint('在输入框里直接写，例如「钢琴 45m 20:30 哈农」。#研究 / @钢琴 指定领域，45m / 1.5h 指定时长，20:30 指定开始时间。')}</p>
           </section>
 
           <section class="intention-section">
@@ -1093,13 +1093,13 @@
     const analysisPanel = `<section class="review-panel" aria-labelledby="review-insight-title"><div class="section-head"><h2 id="review-insight-title">为你主动回顾</h2><span class="section-note">统计与记录一起分析</span></div>
       <div class="review-auto" data-auto-review data-review-type="${a(type)}" data-review-start="${a(range.start)}" data-auto-eligible="${autoEligible && !demo}">
         <div class="review-auto-heading"><strong>${labels[type]}回顾 · 个人观察</strong>${aiUsable ? '<button type="button" class="text-btn" data-auto-toggle>暂停自动分析</button>' : ''}</div>
-        <p class="review-auto-disclosure">${demo ? '示例模式只预览界面，不会把记录发送给任何 AI。' : aiReady ? `进入回顾后会自动将所选周期的参考记录发给 ${h(aiName)}，可能产生费用；同一周期自动更新至少间隔 5 分钟。结果只保留在当前页面会话中。` : '先填入你自己的 API Key，启用后会结合所选周期的记录主动回顾。'}</p>
+        ${hint(demo ? '示例模式只预览界面，不会把记录发送给任何 AI。' : aiReady ? `进入回顾后会自动将所选周期的参考记录发给 ${aiName}，可能产生费用；同一周期自动更新至少间隔 5 分钟。结果只保留在当前页面会话中。` : '先填入你自己的 API Key，启用后会结合所选周期的记录主动回顾。', '关于自动分析')}
         <div class="review-auto-output ai-prose" data-auto-output aria-live="polite">${demo ? '示例模式不会发起 AI 请求。' : !aiReady ? '还没有连接 AI。配置后，这里会自动出现一段个人观察。' : autoEligible ? '正在准备分析…' : '有记录后，我会在这里主动帮你回顾。'}</div>
         <div class="review-auto-actions">${aiUsable ? '<button type="button" class="text-btn" data-auto-refresh>重新分析</button><button type="button" class="text-btn" data-auto-preview>查看参考记录</button><span data-auto-status></span>' : `<button type="button" class="text-btn" data-auto-preview>查看参考记录</button>${!aiReady && !demo ? '<button type="button" class="text-btn" data-action="open-settings">去设置 AI</button>' : ''}`}</div>
       </div>
       <details class="review-local-insights"><summary>查看统计观察</summary><div class="review-insight-list">${insights}</div></details>
       <details class="review-ai"><summary>和我聊聊这段时间</summary>
-        <p>${demo ? '示例模式不会发送对话；退出示例后，就能用你自己的 AI 聊这段时间。' : aiReady ? `想聊聊最近的节奏、卡住的事情，或者下一步怎么安排？我会结合你选择的记录陪你一起梳理。发送后，记录和对话会交给 ${h(aiName)} 处理，可能产生费用。` : '先填入你自己的 API Key，就能和回顾伙伴聊聊最近的节奏、卡住的事情，或者下一步怎么安排。'}</p>
+        ${hint(demo ? '示例模式不会发送对话；退出示例后，就能用你自己的 AI 聊这段时间。' : aiReady ? `想聊聊最近的节奏、卡住的事情，或者下一步怎么安排？我会结合你选择的记录陪你一起梳理。发送后，记录和对话会交给 ${aiName} 处理，可能产生费用。` : '先填入你自己的 API Key，就能和回顾伙伴聊聊最近的节奏、卡住的事情，或者下一步怎么安排。', '关于对话')}
         <details class="review-ai-context"><summary>查看这次对话会参考的记录</summary><p>你可以先编辑记录；对话暂时只保留在当前页面。</p><textarea data-ai-context aria-label="对话参考的记录">${h(aiContext)}</textarea><button type="button" class="text-btn review-context-refresh" data-ai-refresh>恢复最新记录</button></details>
         <div class="review-conversation" data-ai-thread aria-live="polite"><div class="review-message is-assistant"><span>回顾伙伴</span><div class="review-message-body ai-prose"><p>我在。你想先聊聊什么？也可以直接让我帮你看看这段时间。</p></div></div></div>
         <div class="review-chat-compose"><textarea data-ai-question rows="2" maxlength="2000" aria-label="想聊的话" placeholder="例如：最近哪些安排值得调整？"></textarea><button class="btn primary small" type="button" data-ai-generate ${demo ? 'disabled' : ''}>发送</button></div>
@@ -1222,7 +1222,7 @@
     const statusDetail = loading ? '请稍候' : draftDiff ? `保存后从 ${h(state.providerName)} 切换过来` : saved ? `${ai.provider(state.provider).region ? h(ai.provider(state.provider).region) + ' · ' : ''}${h(state.model)} · ${h(state.keyHint)}` : `选择 ${h(selected.name)}，填入 Key 即可开始`;
     const statusClass = loading ? '' : saved && !draftDiff ? 'is-on' : draftDiff ? 'is-draft' : '';
     return `<section class="settings-section ai-settings-section">
-      <div class="settings-head"><h3>AI 回顾伙伴</h3><p>使用你自己的 API Key 驱动自动回顾和对话；填一次就会记住。</p></div>
+      <div class="settings-head"><h3>AI 回顾伙伴${hint('使用你自己的 API Key 驱动自动回顾和对话；填一次就会记住。Key 不会出现在导出、日签或同步记录里。')}</h3></div>
       <div class="ai-config" style="--ai:${selected.color};--ai-night:${selected.night || selected.color};--ai-soft:${selected.soft}">
         <div class="ai-status-line ${statusClass}">
           <span class="ai-status-dot"></span>
@@ -1287,7 +1287,7 @@
     const cloud = M.cloud && M.cloud.state;
     const recoveryCount = M.cloud ? M.cloud.recoveries().length : 0;
     const cloudSection = demo ? '' : `<section class="settings-section cloud-settings">
-      <div class="settings-head"><h3>多设备同步</h3><p>使用同一账号，在电脑、手机和平板查看记录。此浏览器会保留离线副本。</p></div>
+      <div class="settings-head"><h3>多设备同步${hint('使用同一账号，在电脑、手机和平板查看记录。此浏览器会保留离线副本。')}</h3></div>
       ${!cloud || cloud.phase === 'signed_out' ? `<label class="field wide"><span>邮箱</span><input type="email" data-cloud-email autocomplete="username" placeholder="输入邮箱"></label>
         <label class="field wide"><span>密码</span><input type="password" data-cloud-password autocomplete="current-password" placeholder="输入密码"></label>
         <div class="data-actions"><button type="button" class="btn primary small" data-cloud-action="login">登录</button><button type="button" class="btn ghost small" data-cloud-action="register">注册账号</button></div>`
@@ -1295,7 +1295,7 @@
         <div class="data-actions"><button type="button" class="btn primary small" data-cloud-action="upload">上传本机记录</button><button type="button" class="btn ghost small" data-cloud-action="empty">从空白开始</button><button type="button" class="btn ghost small" data-cloud-action="logout">退出</button></div>`
         : cloud.phase === 'active' ? `<p class="cloud-note">${h(cloud.email)} · ${cloud.status === 'synced' ? '已同步' : cloud.status === 'conflict' ? '存在同步冲突，本机和云端版本均已保留' : cloud.status === 'offline' ? '离线：正在使用本机副本' : cloud.status === 'remote_changed' ? '其他设备有更新，等待当前编辑结束' : '本机有记录等待同步'}</p>
         ${cloud.error ? `<p class="cloud-warning">${h(cloud.error)}</p>` : ''}
-        ${M.cloud.hasLocalServer() ? `<p class="cloud-note">登录后，把本机的 AI 配置加密同步到你的云端账号，手机和平板也能继续使用同一个回顾伙伴。</p><button type="button" class="btn ghost small" data-cloud-action="enable-ai">同步 AI 配置到云端</button>` : ''}
+        ${M.cloud.hasLocalServer() ? `<p class="cloud-note">本机 AI 配置${hint('登录后可以把本机的 AI 配置加密同步到你的云端账号，手机和平板也能继续使用同一个回顾伙伴。Key 不会通过接口返回给网页。')}</p><button type="button" class="btn ghost small" data-cloud-action="enable-ai">同步 AI 配置到云端</button>` : ''}
         <div class="data-actions"><button type="button" class="btn ghost small" data-cloud-action="sync">立即同步</button>${cloud.status === 'conflict' ? `<button type="button" class="btn primary small" data-cloud-action="merge">合并不冲突的修改</button><button type="button" class="btn ghost small" data-cloud-action="use-remote">使用云端并保留本机副本</button>` : ''}<button type="button" class="btn ghost small" data-cloud-action="logout">退出账号</button>${['conflict', 'pending', 'offline_pending', 'error'].includes(cloud.status) ? `<button type="button" class="btn ghost small" data-cloud-action="logout-preserve">退出并保留本机副本</button>` : ''}</div>`
         : `<p class="cloud-note">${h(cloud.email)} · 尚未连接记录</p><div class="data-actions"><button type="button" class="btn ghost small" data-cloud-action="connect">重试连接</button><button type="button" class="btn ghost small" data-cloud-action="logout">退出</button></div>`}
       ${recoveryCount ? `<p class="cloud-warning">本设备有 ${recoveryCount} 份尚待确认的恢复副本。</p><div class="data-actions">${Array.from({ length: recoveryCount }, (_, index) => `<button type="button" class="btn ghost small" data-cloud-action="download-recovery" data-recovery-index="${index}">下载副本 ${index + 1}</button>`).join('')}</div>` : ''}
@@ -1327,7 +1327,7 @@
       </section>
 
       <section class="settings-section">
-        <div class="settings-head"><h3>打开时</h3><p>选择进入手帐后先看到的页面。</p></div>
+        <div class="settings-head"><h3>打开时${hint('选择进入手帐后先看到的页面。已有页面链接仍会直接打开对应页面。')}</h3></div>
         <label class="field wide"><span>起始页面</span><select class="start-page-select" data-setting="start-page" aria-label="起始页面">
           <option value="auto" ${data.settings.startPage === 'auto' ? 'selected' : ''}>随时间切换：白天看今日，19 点后计划明天</option>
           <option value="today" ${data.settings.startPage === 'today' ? 'selected' : ''}>今日</option>
@@ -1336,13 +1336,13 @@
       </section>
 
       <section class="settings-section">
-        <div class="settings-head"><h3>一天的节奏</h3><p>为计划设置一个参考容量，留白多少由你决定。</p></div>
+        <div class="settings-head"><h3>一天的节奏${hint('为计划设置一个参考容量，计划页会据此提示留白。它不会限制你排多少。')}</h3></div>
         <label class="field wide"><span>每日计划容量（小时）</span><input type="number" min="0.5" max="24" step="0.5" data-setting="daily-capacity" data-focus-key="daily-capacity" value="${M.hoursValue(data.settings.dailyCapacity)}"></label>
       </section></div>
 
       <div data-mobile-panel="domains">
       <section class="settings-section">
-        <div class="settings-head"><h3>领域与每周目标</h3><p>修改名称或添加领域，按小时填写目标。填 0 表示不设目标。</p></div>
+        <div class="settings-head"><h3>领域与每周目标${hint('修改名称或添加领域，按小时填写每周目标。填 0 表示不设目标。移除领域不会改动已有的安排。')}</h3></div>
         <div class="goal-grid">
           ${M.DOMAINS.map(
             (d) => `<div class="goal-field" style="--d:${d.color};--dn:${d.night}">
@@ -1356,7 +1356,7 @@
       </section>
 
       <section class="settings-section">
-        <div class="settings-head"><h3>每日固定</h3><p>每次打开新的一天，这些习惯会自动出现。适合音阶、听力、运动这类日常。</p></div>
+        <div class="settings-head"><h3>每日固定${hint('每次打开新的一天，这些习惯会自动出现。适合音阶、听力、运动这类日常。')}</h3></div>
         <div class="fixed-list">
           ${
             data.settings.fixed.length
@@ -1405,7 +1405,8 @@
       ['N', '新建一项安排'],
       ['F', '专注当前任务'],
       ['T', '回到今天'],
-      ['1 / 2 / 3 / 4', '今夜 / 今日 / 日签 / 回顾'],
+      ['S', '封存今天'],
+      ['1 / 2 / 3 / 4 / 5', '今夜 / 今日 / 日签 / 回顾 / 账本'],
       ['← / →', '前一天 / 后一天'],
       ['Ctrl / ⌘ + K', '打开命令面板'],
       ['?', '打开这张快捷键表'],
