@@ -30,6 +30,8 @@ header a{color:var(--faint);font-size:12px;text-decoration:none}
 label.field{display:grid;gap:5px;font-size:12px;color:var(--muted)}
 select,input[type=text],input[type=date]{width:100%;padding:11px 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--paper-2);color:var(--ink);font:15px var(--ui)}
 .chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:6px}
+.bal{margin-top:10px;padding:9px 12px;border-radius:10px;background:var(--paper-3);color:var(--ink-2);font-size:13px;font-variant-numeric:tabular-nums}
+.today-line{margin:14px 2px 0;color:var(--faint);font-size:12.5px}
 .chip{padding:8px 13px;border:1px solid var(--line);border-radius:999px;background:var(--paper-2);color:var(--ink-2);font:500 14px var(--ui);cursor:pointer}
 .chip.is-on{background:rgba(180,68,44,.12);border-color:rgba(180,68,44,.42);color:var(--red)}
 .save{width:100%;margin-top:20px;padding:16px;border:0;border-radius:14px;background:var(--ink);color:var(--paper);font:600 17px var(--ui);cursor:pointer}
@@ -177,6 +179,54 @@ select,input[type=text],input[type=date]{width:100%;padding:11px 12px;border:1px
     var cents = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
     return cents > 0 ? cents : null;
   }
+  // Same rules as the main ledger: only today and earlier count, transfers move
+  // money between accounts, and a missing jar never silently swallows a balance.
+  function balancesFor(doc, currency) {
+    var book = doc && doc.finance && doc.finance.accounts && doc.finance.accounts[currency];
+    var daily = book && Number.isSafeInteger(book.daily) ? book.daily : 0;
+    var buckets = new Map();
+    if (book) {
+      var jars = Array.isArray(book.buckets) ? book.buckets
+        : (typeof book.savings === 'number' ? [{ id: 's_default', name: '储蓄', opening: book.savings }] : []);
+      jars.forEach(function (jar) {
+        if (jar && typeof jar.id === 'string') buckets.set(jar.id, Number.isSafeInteger(jar.opening) ? jar.opening : 0);
+      });
+    }
+    var todayIso = today();
+    var entries = doc && doc.finance && doc.finance.entries ? Object.values(doc.finance.entries) : [];
+    function add(key, cents) {
+      if (key === 'daily') { daily += cents; return; }
+      var id = String(key).slice(8);
+      if (buckets.has(id)) buckets.set(id, buckets.get(id) + cents);
+    }
+    entries.forEach(function (item) {
+      if (!item || item.deletedAt || item.currency !== currency || !item.date || item.date > todayIso) return;
+      if (item.type === 'transfer') {
+        var from = item.from;
+        var to = item.to;
+        if (!from && item.direction === 'to_savings') { from = 'daily'; to = 'savings:s_default'; }
+        if (!from && item.direction === 'from_savings') { from = 'savings:s_default'; to = 'daily'; }
+        if (!from || !to) return;
+        add(from, -item.cents);
+        add(to, item.cents);
+      } else if (item.type === 'income' || item.type === 'expense') {
+        add(item.account === 'savings' ? 'savings:' + (item.savingsId || 's_default') : 'daily', item.type === 'income' ? item.cents : -item.cents);
+      }
+    });
+    return { daily: daily, buckets: buckets };
+  }
+  function todaySummary(doc, currency) {
+    var todayIso = today();
+    var entries = doc && doc.finance && doc.finance.entries ? Object.values(doc.finance.entries) : [];
+    var count = 0;
+    var expense = 0;
+    entries.forEach(function (item) {
+      if (!item || item.deletedAt || item.type === 'transfer' || item.currency !== currency || item.date !== todayIso) return;
+      count += 1;
+      if (item.type === 'expense') expense += item.cents;
+    });
+    return { count: count, expense: expense };
+  }
   function esc(value) {
     return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
@@ -241,6 +291,8 @@ select,input[type=text],input[type=date]{width:100%;padding:11px 12px;border:1px
       + '<label class="field">账户<select id="account">' + options.map(function (item) { return '<option value="' + esc(item.key) + '"' + (item.key === current ? ' selected' : '') + '>' + esc(item.name) + '</option>'; }).join('') + '</select></label>'
       + '<label class="field">币种<select id="currency">' + CURRENCIES.map(function (code) { return '<option' + (code === state.draft.currency ? ' selected' : '') + '>' + code + '</option>'; }).join('') + '</select></label>'
       + '</div>'
+      + '<p class="today-line" id="todayLine"></p>'
+      + '<div class="bal" id="balance"></div>'
       + '<label class="field" style="margin-top:12px">备注<input id="note" type="text" maxlength="120" placeholder="选填" value="' + esc(state.draft.note) + '"></label>'
       + '<button class="save" id="save" type="button">保存</button>'
       + '<p class="status" id="status"></p>'
@@ -267,6 +319,59 @@ select,input[type=text],input[type=date]{width:100%;padding:11px 12px;border:1px
     amountInput.addEventListener('keydown', function (event) {
       if (event.key === 'Enter') submit();
     });
+
+    // Everything below the amount is live data: balances, today's total and the
+    // category list all come from the same document the desktop app writes to.
+    function paint() {
+      var currency = root.querySelector('#currency').value;
+      var key = root.querySelector('#account').value;
+      var book = balancesFor(state.doc, currency);
+      var value = key === 'daily' ? book.daily : (book.buckets.get(String(key).slice(8)) || 0);
+      var balanceNode = root.querySelector('#balance');
+      if (balanceNode) balanceNode.textContent = (key === 'daily' ? '日常可用' : '该账户') + ' 余额 ' + money(value, currency);
+      var todayNode = root.querySelector('#todayLine');
+      if (todayNode) {
+        var summary = todaySummary(state.doc, currency);
+        todayNode.textContent = summary.count
+          ? '今天已记 ' + summary.count + ' 笔 · 支出 ' + money(summary.expense, currency)
+          : '今天还没有记录';
+      }
+    }
+    function repaintLists() {
+      var chips = root.querySelector('#chips');
+      if (chips) {
+        chips.innerHTML = categories(state.doc).map(function (name) {
+          return '<button type="button" class="chip' + (name === state.draft.category ? ' is-on' : '') + '" data-cat="' + esc(name) + '">' + esc(name) + '</button>';
+        }).join('');
+      }
+      var select = root.querySelector('#account');
+      if (select) {
+        var previous = select.value;
+        var options = accounts(state.doc);
+        select.innerHTML = options.map(function (item) {
+          return '<option value="' + esc(item.key) + '">' + esc(item.name) + '</option>';
+        }).join('');
+        select.value = options.some(function (item) { return item.key === previous; }) ? previous : 'daily';
+      }
+    }
+    // Called when the page becomes visible again and after every save, so the
+    // numbers on screen are always the ones the cloud currently holds.
+    window.__morrowQuickRefresh = function () {
+      return loadDocument().then(function () {
+        repaintLists();
+        paint();
+      }).catch(function () { /* keep whatever is on screen */ });
+    };
+    root.querySelector('#account').addEventListener('change', paint);
+    root.querySelector('#currency').addEventListener('change', function () {
+      state.draft.currency = root.querySelector('#currency').value;
+      repaintLists();
+      paint();
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && window.__morrowQuickRefresh) window.__morrowQuickRefresh();
+    });
+    paint();
     setTimeout(function () { amountInput.focus(); }, 60);
   }
 
@@ -322,6 +427,9 @@ select,input[type=text],input[type=date]{width:100%;padding:11px 12px;border:1px
       root.querySelector('#amount').value = '';
       root.querySelector('#note').value = '';
       state.draft.amount = '';
+      // The save already changed the cloud; re-read so the balance on screen
+      // matches it instead of the pre-save number.
+      if (window.__morrowQuickRefresh) window.__morrowQuickRefresh();
       setTimeout(function () { root.querySelector('#amount').focus(); }, 300);
     }).catch(function (error) {
       button.disabled = false;
