@@ -455,7 +455,7 @@
       <section class="finance-panel finance-accounts" data-mobile-panel="accounts"><h2>账户${hint('日常可用装日常收支；储蓄账户可以有多个，给不同的目标分开存钱。它们之间可以互相转移，也能各自记收支。只是账面，不会真的转账。')}</h2>
         <div class="finance-accounts-balances"><div><span>日常可用</span><strong>${h(money(book.daily))}</strong><small>起始 ${h(money(book.opening.daily))}</small></div>${book.list.map((bucket) => `<div${bucket.orphan ? ' class="is-orphan"' : ''}><span>${h(bucket.name)}</span><strong>${h(money(bucket.balance))}</strong><small>起始 ${h(money(bucket.opening))}${bucket.orphan ? ' · 不在列表里' : ''}</small></div>`).join('')}<div><span>合计</span><strong>${h(money(book.total))}</strong></div></div>
         <form data-finance-opening class="finance-form"><label>日常可用 起始（${h(currency)}）<input name="open:daily" inputmode="decimal" value="${a((book.opening.daily / 100).toFixed(2))}"></label><button class="btn primary small" type="submit">保存日常起始</button></form><p role="status" data-finance-opening-error></p>
-        <p class="finance-stat">起始余额是开始记账那天你实际持有的钱；之后的变化都由流水算出，不会被悄悄改写。${hint('改起始余额会整体平移这个账户的余额，不会改动任何一条流水。')}</p>
+        <div class="finance-stat">起始余额是开始记账那天你实际持有的钱；之后的变化都由流水算出，不会被悄悄改写。${hint('改起始余额会整体平移这个账户的余额，不会改动任何一条流水。')}</div>
         <h3 class="finance-subhead">储蓄账户 · ${book.list.length} 个</h3>
         <ul class="finance-bucket-list">${book.list.length ? book.list.map((bucket) => `<li>${bucket.orphan
           ? `<span>${h(bucket.name)}</span><b>${h(money(bucket.balance))}</b><small>账户已不在列表里，但仍有流水引用它</small>`

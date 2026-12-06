@@ -431,7 +431,7 @@
               <span class="quick-preview" data-role="quick-preview"></span>
               <button class="quick-submit" type="submit" aria-label="添加安排">添加 ${icon('arrowRight')}</button>
             </form>
-            <p class="syntax-hint">快速添加：${hint('在输入框里直接写，例如「钢琴 45m 20:30 哈农」。#研究 / @钢琴 指定领域，45m / 1.5h 指定时长，20:30 指定开始时间。')}</p>
+            <div class="syntax-hint">快速添加：${hint('在输入框里直接写，例如「钢琴 45m 20:30 哈农」。#研究 / @钢琴 指定领域，45m / 1.5h 指定时长，20:30 指定开始时间。')}</div>
           </section>
 
           <section class="intention-section">
@@ -1132,7 +1132,7 @@
           const label = bucket.future ? '未来' : bucket.stats.total ? `完成 ${bucket.stats.done} 项，预计 ${M.minutesLabel(bucket.stats.doneMinutes)}` : '没有记录';
           return `<a role="listitem" class="review-trend-item ${bucket.future ? 'is-future' : ''}" href="#/review/${bucketType}/${bucket.date}" aria-label="${a(bucket.label)}，${label}" title="${a(bucket.date)} · ${label}"><span class="review-trend-value">${h(shown)}</span><span class="review-trend-track"><i style="height:${bucket.stats.doneMinutes ? Math.max(4, bucket.stats.doneMinutes / max * 100) : 0}%"></i></span><span>${bucket.label}</span></a>`;
         }).join('')}</div>
-        <p class="review-caption">合计 ${M.minutesLabel(totalMinutes)} · 有记录的 ${recorded} ${unitWord}${peak && peak.stats.doneMinutes ? ` · 最高 ${peak.label} ${M.minutesLabel(peak.stats.doneMinutes)}` : ''}${hint(`柱上的数字是${type === 'year' ? '当月' : '当天'}已完成安排的预计时长（分钟）。· 表示没有记录，不当作零；未来日期不计入。`)}</p></section>`;
+        <div class="review-caption">合计 ${M.minutesLabel(totalMinutes)} · 有记录的 ${recorded} ${unitWord}${peak && peak.stats.doneMinutes ? ` · 最高 ${peak.label} ${M.minutesLabel(peak.stats.doneMinutes)}` : ''}${hint(`柱上的数字是${type === 'year' ? '当月' : '当天'}已完成安排的预计时长（分钟）。· 表示没有记录，不当作零；未来日期不计入。`)}</div></section>`;
     }
     const fieldTitles = ['回看发生了什么', '值得记住的事', '理解困难与需要', '下一步的尝试'];
     const hasText = (name) => typeof reflection[name] === 'string' && reflection[name].trim().length > 0;
@@ -1295,7 +1295,7 @@
         <div class="data-actions"><button type="button" class="btn primary small" data-cloud-action="upload">上传本机记录</button><button type="button" class="btn ghost small" data-cloud-action="empty">从空白开始</button><button type="button" class="btn ghost small" data-cloud-action="logout">退出</button></div>`
         : cloud.phase === 'active' ? `<p class="cloud-note">${h(cloud.email)} · ${cloud.status === 'synced' ? '已同步' : cloud.status === 'conflict' ? '存在同步冲突，本机和云端版本均已保留' : cloud.status === 'offline' ? '离线：正在使用本机副本' : cloud.status === 'remote_changed' ? '其他设备有更新，等待当前编辑结束' : '本机有记录等待同步'}</p>
         ${cloud.error ? `<p class="cloud-warning">${h(cloud.error)}</p>` : ''}
-        ${M.cloud.hasLocalServer() ? `<p class="cloud-note">本机 AI 配置${hint('登录后可以把本机的 AI 配置加密同步到你的云端账号，手机和平板也能继续使用同一个回顾伙伴。Key 不会通过接口返回给网页。')}</p><button type="button" class="btn ghost small" data-cloud-action="enable-ai">同步 AI 配置到云端</button>` : ''}
+        ${M.cloud.hasLocalServer() ? `<div class="cloud-note">本机 AI 配置${hint('登录后可以把本机的 AI 配置加密同步到你的云端账号，手机和平板也能继续使用同一个回顾伙伴。Key 不会通过接口返回给网页。')}</div><button type="button" class="btn ghost small" data-cloud-action="enable-ai">同步 AI 配置到云端</button>` : ''}
         <div class="data-actions"><button type="button" class="btn ghost small" data-cloud-action="sync">立即同步</button>${cloud.status === 'conflict' ? `<button type="button" class="btn primary small" data-cloud-action="merge">合并不冲突的修改</button><button type="button" class="btn ghost small" data-cloud-action="use-remote">使用云端并保留本机副本</button>` : ''}<button type="button" class="btn ghost small" data-cloud-action="logout">退出账号</button>${['conflict', 'pending', 'offline_pending', 'error'].includes(cloud.status) ? `<button type="button" class="btn ghost small" data-cloud-action="logout-preserve">退出并保留本机副本</button>` : ''}</div>`
         : `<p class="cloud-note">${h(cloud.email)} · 尚未连接记录</p><div class="data-actions"><button type="button" class="btn ghost small" data-cloud-action="connect">重试连接</button><button type="button" class="btn ghost small" data-cloud-action="logout">退出</button></div>`}
       ${recoveryCount ? `<p class="cloud-warning">本设备有 ${recoveryCount} 份尚待确认的恢复副本。</p><div class="data-actions">${Array.from({ length: recoveryCount }, (_, index) => `<button type="button" class="btn ghost small" data-cloud-action="download-recovery" data-recovery-index="${index}">下载副本 ${index + 1}</button>`).join('')}</div>` : ''}
