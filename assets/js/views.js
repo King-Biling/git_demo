@@ -1041,7 +1041,7 @@
     });
     const dayMain = evidence.mainTotal ? `${evidence.mainDone} / ${evidence.mainTotal} 项` : '未设置主线';
     const dayBaseline = evidence.baselineMedian !== null && !current ? `${Number(evidence.baselineMedian.toFixed(1))} 分钟` : '暂不比较';
-    const periodDetails = `<section class="review-panel review-period-panel"><div class="section-head"><div><h2>${periodTitles[type]}</h2><p class="review-period-sub">${periodDescriptions[type]}</p></div><span class="section-note">${type === 'day' ? (current ? '今天仍在进行' : '按这一天的记录') : `有任务记录 ${evidence.taskDays} / ${evidence.elapsedDays} 天`}</span></div>
+    const periodDetails = `<section class="review-panel review-period-panel"><div class="section-head"><div><h2>${periodTitles[type]}${hint(`${periodDescriptions[type]}。${evidence.description}`, '计算口径')}</h2></div><span class="section-note">${type === 'day' ? (current ? '今天仍在进行' : '按这一天的记录') : `有任务记录 ${evidence.taskDays} / ${evidence.elapsedDays} 天`}</span></div>
       ${type === 'day' ? `<div class="review-period-facts"><div><span>主线完成</span><strong>${dayMain}</strong></div><div><span>预计安排 / 当前参考容量</span><strong>${M.minutesLabel(evidence.plannedMinutes)} / ${M.minutesLabel(evidence.capacity)}</strong></div><div><span>前 7 天完成日中位数</span><strong>${dayBaseline}</strong><small>${evidence.baselineDays} 个有时长的完成日${evidence.baselineMissingDurations ? `，其中缺时长 ${evidence.baselineMissingDurations} 项` : ''}${current ? '；今天暂不比较' : ''}</small></div></div>` : `<div class="review-chart-rows review-period-rows">${bucketRows.join('')}</div>`}
       <details class="review-chart-help"><summary>怎么看这些数字</summary><p>${h(evidence.description)} ${type === 'day' ? '参考容量来自当前设置，并非历史容量；前 7 天只统计有正数时长的完成日，至少 3 天才显示中位数。' : type === 'week' ? '未记录的日期与未来日期不会作为零；完成但未填写正数时长的安排不会贡献时长。' : '只对有正数时长的完成日计算中位数，未记录日期不会当作零。每行注明可用天数，样本少时容易波动。'}${evidence.missingDoneDurations ? ` 本期有 ${evidence.missingDoneDurations} 项已完成安排缺少正数时长。` : ''}</p></details></section>`;
     // These are observations and possible next steps, not claims about causes.
@@ -1132,7 +1132,7 @@
           const label = bucket.future ? '未来' : bucket.stats.total ? `完成 ${bucket.stats.done} 项，预计 ${M.minutesLabel(bucket.stats.doneMinutes)}` : '没有记录';
           return `<a role="listitem" class="review-trend-item ${bucket.future ? 'is-future' : ''}" href="#/review/${bucketType}/${bucket.date}" aria-label="${a(bucket.label)}，${label}" title="${a(bucket.date)} · ${label}"><span class="review-trend-value">${h(shown)}</span><span class="review-trend-track"><i style="height:${bucket.stats.doneMinutes ? Math.max(4, bucket.stats.doneMinutes / max * 100) : 0}%"></i></span><span>${bucket.label}</span></a>`;
         }).join('')}</div>
-        <p class="review-caption">柱上的数字是${type === 'year' ? '当月' : '当天'}已完成安排的预计时长（分钟）。${M.minutesLabel(totalMinutes)} 合计，有记录的 ${recorded} ${unitWord}${peak && peak.stats.doneMinutes ? `，最高 ${peak.label} ${M.minutesLabel(peak.stats.doneMinutes)}` : ''}。· 表示没有记录，不当作零。</p></section>`;
+        <p class="review-caption">合计 ${M.minutesLabel(totalMinutes)} · 有记录的 ${recorded} ${unitWord}${peak && peak.stats.doneMinutes ? ` · 最高 ${peak.label} ${M.minutesLabel(peak.stats.doneMinutes)}` : ''}${hint(`柱上的数字是${type === 'year' ? '当月' : '当天'}已完成安排的预计时长（分钟）。· 表示没有记录，不当作零；未来日期不计入。`)}</p></section>`;
     }
     const fieldTitles = ['回看发生了什么', '值得记住的事', '理解困难与需要', '下一步的尝试'];
     const hasText = (name) => typeof reflection[name] === 'string' && reflection[name].trim().length > 0;
@@ -1143,8 +1143,7 @@
     const form = `<section class="review-reflection"><div class="review-reflection-head"><div><p class="review-kicker">写给自己的回顾</p><h2>从经历中，看见自己的节奏</h2></div><p>内容会自动保存。</p></div>
       ${previousReflection.next ? `<div class="review-previous-action"><span>${previousLabels[type]}留下的尝试</span><p>${h(previousReflection.next)}</p></div>` : ''}
       <div class="review-question-grid review-question-main">${questionField('events', 0, 8)}</div>
-      <details class="review-guidance"${detailed ? ' open' : ''}><summary>想写细一点：另外三个引导问题</summary><div class="review-question-grid">${questionField('bright', 1, 3)}${questionField('learn', 2, 3)}${questionField('next', 3, 3)}</div></details>
-      <p class="review-caption">只写上面那一栏也够用。展开的问题会一起进入回顾伙伴的参考记录。</p>
+      <details class="review-guidance"${detailed ? ' open' : ''}><summary>想写细一点：另外三个引导问题${hint('只写上面那一栏也够用。展开的问题和主栏一起进入回顾伙伴的参考记录。')}</summary><div class="review-question-grid">${questionField('bright', 1, 3)}${questionField('learn', 2, 3)}${questionField('next', 3, 3)}</div></details>
     </section>`;
     const legacyNote = type === 'day' ? ((data.days[range.start] && data.days[range.start].note) || '') : type === 'week' ? ((data.weeks[range.start] && data.weeks[range.start].note) || '') : '';
     const oldNote = type !== 'day' && type !== 'week' ? '' : !legacyNote ? '' : type === 'day'
@@ -1182,7 +1181,7 @@
       ${more}
       <div data-mobile-group="review" data-mobile-default="overview">
       ${mobileSectionNav([['overview', '数据'], ['partner', '伙伴'], ['reflection', '写回顾']])}
-      <div data-mobile-panel="overview"><p class="review-explanation">${future ? '这是未来的周期。等日子到来后，记录会逐渐汇集在这里。' : '统计依据各日期目前保存的安排与完成状态，未记录的活动不会计入。跨日延续的安排按各日期分别计数。时长来自安排时填写的预计时长。'}${current ? ' 比较时排除尚在进行的今天，并使用相同天数。' : ''}</p>
+      <div data-mobile-panel="overview">${future ? '<p class="review-explanation">这是未来的周期。等日子到来后，记录会逐渐汇集在这里。</p>' : hint(`统计依据各日期目前保存的安排与完成状态，未记录的活动不会计入。跨日延续的安排按各日期分别计数。时长来自安排时填写的预计时长。${current ? '比较时排除尚在进行的今天，并使用相同天数。' : ''}`, '统计口径')}
       ${metrics}</div><div data-mobile-panel="partner">${analysisPanel}</div>
       <div data-mobile-panel="overview">${periodDetails}${observations}${trend}${traces}${goals}</div>
       <div data-mobile-panel="reflection">${form}${oldNote}</div><div data-mobile-panel="overview">${taskList}</div></div>`;
@@ -1389,7 +1388,7 @@
           <button class="btn ghost small" data-action="export-json">${icon('download')}导出 JSON</button>
           <label class="btn ghost small file-btn">${icon('upload')}导入 JSON<input type="file" accept="application/json,.json" id="import-file" data-role="import-file"></label>
         </div>
-        <p class="settings-fine">${demo ? '退出示例：把地址栏里的 ?demo=1 删掉，或点顶部“退出示例”。' : '导入会替换当前全部数据，请先备份。导出的 JSON 可以放回 data/archive.json。账本、储蓄余额和分类都在这一份 JSON 里。'}</p>
+        ${demo ? '<p class="settings-fine">退出示例：把地址栏里的 ?demo=1 删掉，或点顶部“退出示例”。</p>' : hint('导入会替换当前全部数据，请先备份。导出的 JSON 可以放回 data/archive.json。账本、储蓄账户余额和分类都在这一份 JSON 里。', '关于导入导出')}
       </section>
 
       <section class="settings-section about-section">
@@ -1502,5 +1501,12 @@
     </div>`;
   };
 
-  views._helpers = { icon, shell, pageHead, dateLockup, taskRow, timelineSection, domainSection, saveInfo, dateStepper, sealStamp, executionRow, spectrum, countLockup, mobileSectionNav };
+  // Long explanations belong behind a tap, not in the flow of a page. One
+  // control, one behaviour, everywhere.
+  function hint(text, label = '说明') {
+    if (!text) return '';
+    return `<details class="inline-hint"><summary aria-label="${a(label)}" title="${a(label)}">?</summary><div class="inline-hint-body">${typeof text === 'string' ? h(text) : text}</div></details>`;
+  }
+
+  views._helpers = { icon, shell, pageHead, dateLockup, taskRow, timelineSection, domainSection, saveInfo, dateStepper, sealStamp, executionRow, spectrum, countLockup, mobileSectionNav, hint };
 })();

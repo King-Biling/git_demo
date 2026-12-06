@@ -3,6 +3,7 @@
   const M = window.M;
   const h = M.escapeHTML;
   const a = M.escapeAttr;
+  const hint = (text, label) => M.views._helpers.hint(text, label);
   const labels = { day: '日', week: '周', month: '月', year: '年' };
   const currencies = ['CNY', 'USD', 'EUR', 'GBP'];
   const defaultCategories = ['餐饮', '交通', '日用', '购物', '住房', '水电', '医疗', '学习', '娱乐', '人情', '工资', '奖金', '理财', '其他'];
@@ -244,7 +245,7 @@
     const b = budgetSummary(route);
     const row = (name, spent, limit) => `<div class="finance-budget-row"><span>${h(name)}</span><strong>${h(money(spent))} / ${h(money(limit))}</strong><i><b style="width:${Math.min(100, spent / limit * 100)}%"></b></i><small>${spent > limit ? `超出 ${h(money(spent - limit))}` : `剩余 ${h(money(limit - spent))}`} · ${Math.round(spent / limit * 100)}%</small></div>`;
     const content = (b.total ? row('总预算', b.spent, b.total) : '<p class="finance-stat">还没有设置总预算。</p>') + b.categories.map(item => row(item.name, item.spent, item.cents)).join('');
-    return `<section class="finance-panel finance-budget"><div class="section-head"><h2>${h(b.month)} 预算</h2><span>按整月已发生支出</span></div>${content}<details><summary>设置预算</summary><form data-finance-budget class="finance-form"><label>分类（留空为总预算）<input name="category" maxlength="32" list="finance-categories" placeholder="例如餐饮"></label><label>金额<input name="amount" inputmode="decimal" placeholder="0.00"></label><div class="finance-form-actions"><button class="btn primary" type="submit">保存预算</button><button class="btn ghost" type="button" data-finance-budget-remove>删除所选预算</button></div></form><p data-finance-budget-error role="status">${b.invalid ? '预算数据格式无法识别，请先导出备份。' : ''}</p></details><p class="finance-stat">预算只作提醒，不限制记账；内部转账不计入支出。</p></section>`;
+    return `<section class="finance-panel finance-budget"><div class="section-head"><h2>${h(b.month)} 预算${hint('预算只作提醒，不限制记账。按整月已发生的同币种支出计算，账户之间的转移不算支出。')}</h2><span>按整月已发生支出</span></div>${content}<details><summary>设置预算</summary><form data-finance-budget class="finance-form"><label>分类（留空为总预算）<input name="category" maxlength="32" list="finance-categories" placeholder="例如餐饮"></label><label>金额<input name="amount" inputmode="decimal" placeholder="0.00"></label><div class="finance-form-actions"><button class="btn primary" type="submit">保存预算</button><button class="btn ghost" type="button" data-finance-budget-remove>删除所选预算</button></div></form><p data-finance-budget-error role="status">${b.invalid ? '预算数据格式无法识别，请先导出备份。' : ''}</p></details></section>`;
   }
   function periodRange(route) {
     if (route.period === 'range') return M.customPeriod(route.date, route.end);
@@ -418,7 +419,7 @@
       <div class="finance-accounts-cards">
         <article class="finance-account-card"><span>日常可用</span><strong>${h(money(book.daily))}</strong><small>起始 ${h(money(book.opening.daily))} + 账本收支</small></article>
         ${book.list.map((bucket) => `<article class="finance-account-card savings${bucket.orphan ? ' is-orphan' : ''}"><span>${h(bucket.name)}</span><strong>${h(money(bucket.balance))}</strong><small>起始 ${h(money(bucket.opening))}${bucket.orphan ? ' · 账户已不在列表里' : ''}</small></article>`).join('')}
-        <article class="finance-account-card total"><span>两边合计</span><strong>${h(money(book.total))}</strong><small>储蓄合计 ${h(money(book.savingsTotal))} · 本期收支 ${h(money(stats.income))} / ${h(money(stats.expense))}</small></article>
+        <article class="finance-account-card total"><span>合计</span><strong>${h(money(book.total))}</strong><small>储蓄合计 ${h(money(book.savingsTotal))} · 本期收支 ${h(money(stats.income))} / ${h(money(stats.expense))}</small></article>
         <button type="button" class="finance-account-card is-add" data-finance-goto-accounts><span>＋</span><strong>新建储蓄账户</strong><small>给不同的目标分开存钱</small></button>
       </div>
       <form class="finance-transfer" data-finance-transfer>
@@ -434,8 +435,8 @@
       ${stats.transferCount ? `<p class="finance-stat">另有 ${stats.transferCount} 笔账户转账，共 ${h(money(stats.transferred))}，只改变钱放在哪，不计入收入或支出。</p>` : ''}
       ${budgetPanel(route)}
       <div class="finance-grid"><section class="finance-panel"><h2>支出分类</h2><p>占已记录支出的比例</p>${ring || '<p class="finance-empty">当前周期还没有支出。</p>'}${bars ? `<details class="finance-chart-details"><summary>按分类看金额</summary>${bars}</details>` : ''}</section><section class="finance-panel"><h2>支出节奏</h2><p>${bucketLabel}汇总</p>${trend}</section></div>
-      <p class="finance-stat">单笔支出中位数 ${stats.median === null ? '暂无数据' : h(money(stats.median))} · 样本 ${stats.expenseCount} 笔支出。未记录的日期不能视为零消费。</p>
-      <section class="finance-panel"><h2>周期比较</h2>${comparisonBars}<p>${h(comparisonText)}</p><p>按相邻周期等长日期比较，今天尚未结束，不纳入比较；记录不完整会影响结果。</p></section></div>
+      <div class="finance-stat">单笔支出中位数 ${stats.median === null ? '暂无数据' : h(money(stats.median))} · 样本 ${stats.expenseCount} 笔${hint('中位数只统计本周期有记录的支出。未记录的日期不能视为零消费，样本少时波动较大。')}</div>
+      <section class="finance-panel"><div class="section-head"><h2>周期比较${hint('与相邻周期等长的日期比较；今天尚未结束，不纳入比较。记录不完整会影响结果。')}</h2></div>${comparisonBars}<p>${h(comparisonText)}</p></section></div>
       <section class="finance-panel" data-mobile-panel="entry"><h2>${saved ? '编辑一笔' : '记一笔'}</h2>${invalidLedger() ? '<p class="cloud-warning">账本数据格式无法识别，请先导出完整备份。</p>' : ''}<form data-finance-form class="finance-form">
         <label>收支<select name="type"><option value="expense" ${selected.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${selected.type === 'income' ? 'selected' : ''}>收入</option></select></label>
         <label>账户<select name="account">${accountOptionsHtml(entryAccountKey(selected))}</select></label>
@@ -448,18 +449,18 @@
         <datalist id="finance-categories">${categoryNames.map(name => `<option value="${a(name)}"></option>`).join('')}</datalist>
         <div class="finance-form-actions"><button class="btn primary" type="submit">${saved ? '保存修改' : '保存记录'}</button>${saved ? '<button type="button" class="btn ghost" data-finance-cancel>取消编辑</button>' : ''}</div>
       </form><p role="status" data-finance-form-error></p>
-      <p class="finance-stat">新分类保存时会自动加入预设，下次直接点选。</p>
-      <details class="finance-category-manager"><summary>分类管理 · ${presets.length} 个预设</summary>
+      <details class="finance-category-manager"><summary>分类管理 · ${presets.length} 个预设${hint('新分类保存时会自动加入预设，下次直接点选。改名或删除只影响提示和这个列表，不会改动已经记下的流水。')}</summary>
         <form data-finance-category-form class="finance-form"><label>新分类<input name="name" maxlength="32" required placeholder="例如 咖啡"></label><button class="btn primary small" type="submit">添加</button></form>
         <ul class="finance-category-list">${presets.length ? presets.map((name) => `<li><span>${h(name)}</span><button type="button" class="text-btn" data-finance-category-rename="${a(name)}">改名</button><button type="button" class="text-btn" data-finance-category-delete="${a(name)}">删除</button></li>`).join('') : '<li class="finance-empty">还没有预设分类。</li>'}</ul>
-        <p class="finance-stat">预设只影响输入时的提示和这里的列表；改名或删除不会改动已经记下的流水。</p>
       </details></section>
-      <section class="finance-panel finance-accounts" data-mobile-panel="accounts"><h2>账户</h2><p>日常可用装日常收支；储蓄账户可以有多个，给不同的目标分开存钱。它们之间可以互相转移，也能各自记收支。只是账面，不会真的转账。</p>
+      <section class="finance-panel finance-accounts" data-mobile-panel="accounts"><h2>账户${hint('日常可用装日常收支；储蓄账户可以有多个，给不同的目标分开存钱。它们之间可以互相转移，也能各自记收支。只是账面，不会真的转账。')}</h2>
         <div class="finance-accounts-balances"><div><span>日常可用</span><strong>${h(money(book.daily))}</strong><small>起始 ${h(money(book.opening.daily))}</small></div>${book.list.map((bucket) => `<div${bucket.orphan ? ' class="is-orphan"' : ''}><span>${h(bucket.name)}</span><strong>${h(money(bucket.balance))}</strong><small>起始 ${h(money(bucket.opening))}${bucket.orphan ? ' · 不在列表里' : ''}</small></div>`).join('')}<div><span>合计</span><strong>${h(money(book.total))}</strong></div></div>
-        <form data-finance-opening class="finance-form"><label>日常可用 起始（${h(currency)}）<input name="open:daily" inputmode="decimal" value="${a((book.opening.daily / 100).toFixed(2))}"></label>${book.list.filter((bucket) => !bucket.orphan).map((bucket) => `<label>${h(bucket.name)} 起始<input name="open:${a(bucket.id)}" inputmode="decimal" value="${a((bucket.opening / 100).toFixed(2))}"></label>`).join('')}<button class="btn primary small" type="submit">保存起始余额</button></form><p role="status" data-finance-opening-error></p>
-        <p class="finance-stat">起始余额是开始记账那天你实际持有的钱；之后的变化都由流水算出，不会被悄悄改写。</p>
+        <form data-finance-opening class="finance-form"><label>日常可用 起始（${h(currency)}）<input name="open:daily" inputmode="decimal" value="${a((book.opening.daily / 100).toFixed(2))}"></label><button class="btn primary small" type="submit">保存日常起始</button></form><p role="status" data-finance-opening-error></p>
+        <p class="finance-stat">起始余额是开始记账那天你实际持有的钱；之后的变化都由流水算出，不会被悄悄改写。${hint('改起始余额会整体平移这个账户的余额，不会改动任何一条流水。')}</p>
         <h3 class="finance-subhead">储蓄账户 · ${book.list.length} 个</h3>
-        <ul class="finance-bucket-list">${book.list.length ? book.list.map((bucket) => `<li><span>${h(bucket.name)}</span><b>${h(money(bucket.balance))}</b>${bucket.orphan ? '<small>账户已不在列表里，但仍有流水引用它</small>' : `<button type="button" class="text-btn" data-finance-bucket-rename="${a(bucket.id)}">改名</button><button type="button" class="text-btn" data-finance-bucket-delete="${a(bucket.id)}">删除</button>`}</li>`).join('') : '<li class="finance-empty">还没有储蓄账户，下面可以开一个。</li>'}</ul>
+        <ul class="finance-bucket-list">${book.list.length ? book.list.map((bucket) => `<li>${bucket.orphan
+          ? `<span>${h(bucket.name)}</span><b>${h(money(bucket.balance))}</b><small>账户已不在列表里，但仍有流水引用它</small>`
+          : `<form class="finance-bucket-edit" data-finance-bucket-edit="${a(bucket.id)}"><label>名称<input name="name" maxlength="16" required value="${a(bucket.name)}" aria-label="账户名称"></label><label>起始<input name="opening" inputmode="decimal" value="${a((bucket.opening / 100).toFixed(2))}" aria-label="起始余额"></label><b>${h(money(bucket.balance))}</b><button class="btn ghost small" type="submit">保存</button><button type="button" class="text-btn" data-finance-bucket-delete="${a(bucket.id)}">删除</button></form>`}</li>`).join('') : '<li class="finance-empty">还没有储蓄账户，下面可以开一个。</li>'}</ul>
         <form data-finance-bucket-add class="finance-form"><label>新储蓄账户名称<input name="name" maxlength="16" required placeholder="例如 旅行基金"></label><label>起始余额<input name="opening" inputmode="decimal" placeholder="0.00"></label><button class="btn primary small" type="submit">开一个账户</button></form><p role="status" data-finance-bucket-error></p>
         <h3 class="finance-subhead">账户流水</h3>
         <ul class="finance-account-list">${accountRows.map((item) => {
@@ -468,8 +469,8 @@
           return `<li><span>${h(stampLabel(item))} · ${h(detail)}</span><b class="${item.type === 'transfer' ? 'finance-moved' : item.type === 'income' ? 'finance-income' : ''}">${h(money(item.cents))}</b><button type="button" class="text-btn" data-finance-delete="${a(item.id)}">删除</button></li>`;
         }).join('') || '<li class="finance-empty">还没有转账或储蓄收支。</li>'}</ul>
       </section>
-      <section class="finance-panel" data-mobile-panel="records"><div class="section-head"><h2>流水</h2><button type="button" class="text-btn" data-finance-export ${stats.rows.length ? '' : 'disabled'}>导出当前范围</button></div><div class="finance-filters"><label>类型<select data-finance-filter-type><option value="all" ${filters.type === 'all' ? 'selected' : ''}>全部</option><option value="expense" ${filters.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${filters.type === 'income' ? 'selected' : ''}>收入</option><option value="transfer" ${filters.type === 'transfer' ? 'selected' : ''}>转账</option></select></label><label>查找<input type="search" data-finance-filter-query value="${a(filters.query)}" placeholder="分类、备注或日期"></label></div>${filters.category ? `<p class="finance-stat">分类：${h(filters.category)} <button type="button" class="text-btn" data-finance-category-clear>清除</button></p>` : ''}<p class="finance-stat">筛选只影响流水列表；统计和导出按所选时间段和币种计算。<span data-finance-count></span></p><div data-finance-records>${rows || '<p>这个周期还没有记录。</p>'}</div><p data-finance-no-match hidden>没有符合条件的流水。</p></section>
-      <section class="finance-panel finance-ai" data-mobile-panel="partner"><h2>和回顾伙伴聊聊账本</h2><p>分析仅使用当前周期和所选币种的汇总数据。</p><div class="ai-prose finance-analysis" data-finance-analysis role="status" aria-live="polite">${cached ? M.renderMarkdown(cached) : h(stats.occurredCount ? '正在准备分析…' : '本周期还没有记录，你也可以先和我聊聊。')}</div>
+      <section class="finance-panel" data-mobile-panel="records"><div class="section-head"><h2>流水</h2><button type="button" class="text-btn" data-finance-export ${stats.rows.length ? '' : 'disabled'}>导出当前范围</button></div><div class="finance-filters"><label>类型<select data-finance-filter-type><option value="all" ${filters.type === 'all' ? 'selected' : ''}>全部</option><option value="expense" ${filters.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${filters.type === 'income' ? 'selected' : ''}>收入</option><option value="transfer" ${filters.type === 'transfer' ? 'selected' : ''}>转账</option></select></label><label>查找<input type="search" data-finance-filter-query value="${a(filters.query)}" placeholder="分类、备注或日期"></label></div>${filters.category ? `<p class="finance-stat">分类：${h(filters.category)} <button type="button" class="text-btn" data-finance-category-clear>清除</button></p>` : ''}<div class="finance-stat">筛选只影响下面的列表，统计和导出按所选时间段和币种计算。${hint('页面顶部的周期切换会影响统计与导出；类型和搜索只筛选流水列表。')}<span data-finance-count></span></div><div data-finance-records>${rows || '<p>这个周期还没有记录。</p>'}</div><p data-finance-no-match hidden>没有符合条件的流水。</p></section>
+      <section class="finance-panel finance-ai" data-mobile-panel="partner"><h2>和回顾伙伴聊聊账本${hint('分析只使用当前周期和所选币种的汇总，不包含日签内容和流水备注。发送会经过你在设置里选择的 AI 服务商，可能产生费用。')}</h2><div class="ai-prose finance-analysis" data-finance-analysis role="status" aria-live="polite">${cached ? M.renderMarkdown(cached) : h(stats.occurredCount ? '正在准备分析…' : '本周期还没有记录，你也可以先和我聊聊。')}</div>
         <button class="btn ghost small" type="button" data-finance-analyze ${stats.occurredCount ? '' : 'disabled'}>重新分析</button><div class="review-conversation" data-finance-thread aria-live="polite">${(conversations.get(cacheKey) || []).map((message) => `<div class="review-message is-${message.role === 'user' ? 'user' : 'assistant'}"><span>${message.role === 'user' ? '你' : '回顾伙伴'}</span><div class="review-message-body ai-prose">${M.renderMarkdown(message.content)}</div></div>`).join('')}</div>
         <form data-finance-chat class="finance-chat"><label>想聊什么<input name="question" maxlength="1000" placeholder="例如：我可以怎样调整支出？"></label><button class="btn primary" type="submit" ${M.state.demo ? 'disabled' : ''}>发送</button></form>
       </section></div></section>`;
@@ -625,21 +626,6 @@
       M.render({ scrollTop: false });
       return;
     }
-    const renameBucket = event.target.closest('[data-finance-bucket-rename]');
-    if (renameBucket?.hasAttribute('data-finance-bucket-rename') && M.state.route.name === 'finance') {
-      const id = renameBucket.dataset.financeBucketRename;
-      const buckets = bucketsOf(currency);
-      const bucket = buckets.find((item) => item.id === id);
-      if (!bucket) return;
-      const answer = typeof window.prompt === 'function' ? window.prompt('新的账户名称：', bucket.name) : null;
-      const name = String(answer || '').trim().slice(0, 16);
-      if (!name || name === bucket.name) return;
-      if (buckets.some((item) => item.id !== id && item.name === name)) { M.showToast?.('已经有同名账户了。'); return; }
-      writeBuckets(buckets.map((item) => ({ id: item.id, name: item.id === id ? name : item.name, opening: item.opening })));
-      M.saveFinance();
-      M.showToast?.('账户已改名，历史流水会跟着显示新名字。');
-      return;
-    }
     const removeBucket = event.target.closest('[data-finance-bucket-delete]');
     if (removeBucket?.hasAttribute('data-finance-bucket-delete') && M.state.route.name === 'finance') {
       const id = removeBucket.dataset.financeBucketDelete;
@@ -754,29 +740,40 @@
       M.showToast?.(`已把 ${money(cents)} 从${accountName(currency, from)}转到${accountName(currency, to)}。`);
       return;
     }
+    if (form.matches('[data-finance-bucket-edit]')) {
+      event.preventDefault();
+      const id = form.dataset.financeBucketEdit;
+      const buckets = bucketsOf(currency);
+      const bucket = buckets.find((item) => item.id === id);
+      if (!bucket) { M.showToast?.('这个账户已经不在了，请刷新后重试。'); return; }
+      const values = new FormData(form);
+      const name = String(values.get('name') || '').trim().slice(0, 16);
+      const opening = parseCents(values.get('opening'), true);
+      if (!name) { M.showToast?.('账户名称不能为空。'); return; }
+      if (opening === null) { M.showToast?.('起始余额最多两位小数，不能为负。'); return; }
+      if (buckets.some((item) => item.id !== id && item.name === name)) { M.showToast?.('已经有同名账户了。'); return; }
+      writeBuckets(buckets.map((item) => ({ id: item.id, name: item.id === id ? name : item.name, opening: item.id === id ? opening : item.opening })));
+      M.saveFinance();
+      M.showToast?.('账户已保存。');
+      return;
+    }
     if (form.matches('[data-finance-opening]')) {
       event.preventDefault();
       const error = form.parentElement?.querySelector('[data-finance-opening-error]');
       const values = new FormData(form);
-      const buckets = bucketsOf(currency);
       const dailyRaw = parseCents(values.get('open:daily'), true);
       if (dailyRaw === null) { if (error) error.textContent = '请输入不小于零、最多两位小数的起始余额。'; return; }
-      const openings = new Map();
-      for (const bucket of buckets) {
-        const value = parseCents(values.get(`open:${bucket.id}`), true);
-        if (value === null) { if (error) error.textContent = `「${bucket.name}」的起始余额不正确。`; return; }
-        openings.set(bucket.id, value);
-      }
+      const buckets = bucketsOf(currency);
       if (!M.state.data.finance) M.state.data.finance = { entries: {} };
       const accounts = M.state.data.finance.accounts;
       if (!accounts || typeof accounts !== 'object' || Array.isArray(accounts)) M.state.data.finance.accounts = {};
       M.state.data.finance.accounts[currency] = {
         daily: dailyRaw,
-        buckets: buckets.map((bucket) => ({ id: bucket.id, name: bucket.name, opening: openings.get(bucket.id) }))
+        buckets: buckets.map((bucket) => ({ id: bucket.id, name: bucket.name, opening: bucket.opening }))
       };
       if (error) error.textContent = '';
       M.saveFinance();
-      M.showToast?.('起始余额已保存。');
+      M.showToast?.('日常可用起始余额已保存。');
       return;
     }
     if (form.matches('[data-finance-bucket-add]')) {
