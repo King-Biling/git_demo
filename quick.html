@@ -105,6 +105,7 @@ select:focus,input:focus{border-color:var(--line-strong)}
 .status{min-height:20px;margin:10px 2px 0;font-size:13px;color:var(--muted)}
 .status.ok{color:var(--green)}
 .status.bad{color:var(--red)}
+.pending{margin:6px 2px 0;padding:8px 11px;border-radius:9px;background:var(--paper-3);color:var(--ink-2);font-size:12.5px;line-height:1.6}
 .foot{margin:16px 4px 0;font-size:12px;color:var(--faint);line-height:1.7}
 
 /* login */
@@ -413,6 +414,7 @@ select:focus,input:focus{border-color:var(--line-strong)}
       + '<label class="field full">备注<input id="note" type="text" maxlength="120" placeholder="选填" value="' + esc(state.draft.note) + '"></label>'
       + '<button class="save" id="save" type="button">保存</button>'
       + '<p class="status" id="status"></p>'
+      + '<p class="pending" id="pending" hidden></p>'
       + '</section>'
       + '<section class="card muted"><div class="card-head"><h2>账户余额</h2><span class="tag" id="todayLine"></span></div><ul class="accounts" id="balances"></ul></section>'
       + '<section class="card muted"><div class="card-head"><h2>最近记录</h2><span class="tag" id="recentTag"></span></div><ul class="recent" id="recent"></ul></section>'
@@ -448,6 +450,7 @@ select:focus,input:focus{border-color:var(--line-strong)}
     input.addEventListener('keydown', function (event) { if (event.key === 'Enter') submit(); });
 
     paint();
+    paintPending();
     setTimeout(function () { input.focus(); }, 60);
   }
 
@@ -512,8 +515,88 @@ select:focus,input:focus{border-color:var(--line-strong)}
     }).catch(function () { /* keep whatever is on screen */ });
   }
 
+  // A save is written to this device first, then uploaded. Closing the page the
+  // instant the button turns means the entry is already safe; the upload catches
+  // up the next time this page opens.
+  function queueKey() {
+    var id = state.session && state.session.user ? state.session.user.id : '';
+    return id ? 'morrow.quick.pending.v1.' + id : '';
+  }
+  function readQueue() {
+    try {
+      var raw = localStorage.getItem(queueKey());
+      var list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list.filter(function (item) { return item && typeof item.id === 'string'; }) : [];
+    } catch (e) { return []; }
+  }
+  function writeQueue(list) {
+    try { localStorage.setItem(queueKey(), JSON.stringify(list.slice(0, 100))); } catch (e) { /* storage full */ }
+  }
+  function queueEntry(entry) {
+    var list = readQueue();
+    list.push(entry);
+    writeQueue(list);
+  }
+  function dequeue(id) {
+    writeQueue(readQueue().filter(function (item) { return item.id !== id; }));
+  }
+  function pendingNode() { return root.querySelector('#pending'); }
+  function paintPending() {
+    var node = pendingNode();
+    if (!node) return;
+    var count = readQueue().length;
+    node.hidden = count === 0;
+    node.textContent = count ? '还有 ' + count + ' 笔在这台手机上等待上传，联网后会自动补上。' : '';
+  }
+  function appendEntry(doc, entry) {
+    if (!doc.finance || typeof doc.finance !== 'object') doc.finance = {};
+    if (!doc.finance.entries || typeof doc.finance.entries !== 'object' || Array.isArray(doc.finance.entries)) doc.finance.entries = {};
+    if (doc.finance.entries[entry.id]) return;
+    doc.finance.entries[entry.id] = entry;
+    var presets = Array.isArray(doc.finance.categories) ? doc.finance.categories.slice() : DEFAULT_CATEGORIES.slice();
+    if (presets.indexOf(entry.category) < 0) presets.push(entry.category);
+    doc.finance.categories = presets.slice(0, 200);
+  }
+  function uploadOne(entry, attempt) {
+    attempt = attempt || 0;
+    return loadDocument().then(function () {
+      var doc = state.doc || {};
+      appendEntry(doc, entry);
+      return authed('/rest/v1/rpc/morrow_save_document', {
+        method: 'POST',
+        body: JSON.stringify({ p_data: doc, p_expected_revision: state.revision })
+      }).then(function (rows) {
+        if (Array.isArray(rows) && rows[0] && Number(rows[0].revision) >= 1) { dequeue(entry.id); return true; }
+        if (attempt >= 2) return false;
+        return uploadOne(entry, attempt + 1);
+      });
+    });
+  }
+  var flushing = null;
+  function flush() {
+    if (flushing) return flushing;
+    if (!state.session || !queueKey()) return Promise.resolve(false);
+    var list = readQueue();
+    if (!list.length) { paintPending(); return Promise.resolve(true); }
+    flushing = list.reduce(function (chain, entry) {
+      return chain.then(function (ok) {
+        if (!ok) return false;
+        if (readQueue().every(function (item) { return item.id !== entry.id; })) return true;
+        return uploadOne(entry).catch(function () { return false; });
+      });
+    }, Promise.resolve(true)).then(function (ok) {
+      flushing = null;
+      paintPending();
+      return ok;
+    }, function () {
+      flushing = null;
+      paintPending();
+      return false;
+    });
+    return flushing;
+  }
+
   function submit() {
-    var button = root.querySelector('#save');
     var cents = parseAmount(input.value);
     if (!cents) { setStatus('请输入大于零的金额，最多两位小数。', 'bad'); return; }
     var category = state.draft.category || '其他';
@@ -521,57 +604,33 @@ select:focus,input:focus{border-color:var(--line-strong)}
     var currency = root.querySelector('#currency').value;
     var note = root.querySelector('#note').value.trim().slice(0, 120);
     var savingsId = accountKey.indexOf('savings:') === 0 ? accountKey.slice(8) : '';
-    button.disabled = true;
-    setStatus('正在保存…');
-    var attempt = 0;
-    function once() {
-      attempt += 1;
-      return loadDocument().then(function () {
-        var doc = state.doc || {};
-        if (!doc.finance || typeof doc.finance !== 'object') doc.finance = {};
-        if (!doc.finance.entries || typeof doc.finance.entries !== 'object' || Array.isArray(doc.finance.entries)) doc.finance.entries = {};
-        var id = uid();
-        var entry = {
-          id: id,
-          type: state.draft.type,
-          account: savingsId ? 'savings' : 'daily',
-          cents: cents,
-          currency: currency,
-          date: today(),
-          time: clock(),
-          category: category,
-          note: note,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        };
-        if (savingsId) entry.savingsId = savingsId;
-        doc.finance.entries[id] = entry;
-        var presets = Array.isArray(doc.finance.categories) ? doc.finance.categories.slice() : DEFAULT_CATEGORIES.slice();
-        if (presets.indexOf(category) < 0) presets.push(category);
-        doc.finance.categories = presets.slice(0, 200);
-        return authed('/rest/v1/rpc/morrow_save_document', {
-          method: 'POST',
-          body: JSON.stringify({ p_data: doc, p_expected_revision: state.revision })
-        }).then(function (rows) {
-          if (Array.isArray(rows) && rows[0] && Number(rows[0].revision) >= 1) return rows[0];
-          if (attempt >= 3) throw new Error('云端同时有别的修改，请再试一次。');
-          return once();
-        });
-      });
-    }
-    once().then(function () {
-      button.disabled = false;
-      setStatus('已记下 ' + money(cents, currency) + ' · ' + category, 'ok');
-      input.value = '';
-      root.querySelector('#note').value = '';
-      state.draft.amount = '';
-      // The save already changed the cloud; re-read so the numbers on screen
-      // match it instead of the pre-save values.
+    var id = uid();
+    var entry = {
+      id: id,
+      type: state.draft.type,
+      account: savingsId ? 'savings' : 'daily',
+      cents: cents,
+      currency: currency,
+      date: today(),
+      time: clock(),
+      category: category,
+      note: note,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    if (savingsId) entry.savingsId = savingsId;
+    // Safe point: from here on the entry survives even if the page is closed.
+    queueEntry(entry);
+    input.value = '';
+    root.querySelector('#note').value = '';
+    state.draft.amount = '';
+    setStatus('已记下 ' + money(cents, currency) + ' · ' + category, 'ok');
+    paintPending();
+    if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) { /* ignore */ } }
+    input.focus();
+    flush().then(function (ok) {
+      if (!ok) { setStatus('已记下 ' + money(cents, currency) + ' · ' + category + '（还没上传，稍后自动补上）', 'ok'); return; }
       refresh();
-      setTimeout(function () { input.focus(); }, 300);
-    }).catch(function (error) {
-      button.disabled = false;
-      setStatus(error.message || '保存失败，请重试。', 'bad');
     });
   }
 
@@ -579,6 +638,8 @@ select:focus,input:focus{border-color:var(--line-strong)}
     root.innerHTML = '<p class="status">正在读取账本…</p>';
     loadDocument().then(function () {
       entryView();
+      // Anything left from a previous visit goes up before the user starts.
+      flush().then(function (ok) { if (ok && readQueue().length === 0) refresh(); });
     }).catch(function (error) {
       if (error.status === 401 || error.status === 403) { loginView('登录已失效，请重新登录一次。'); return; }
       root.innerHTML = '<section class="card"><p class="status bad">' + esc(error.message || '读取失败') + '</p><button class="save" id="retry" type="button">重试</button></section>';
@@ -587,7 +648,8 @@ select:focus,input:focus{border-color:var(--line-strong)}
   }
 
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && state.session && state.doc) refresh();
+    if (document.hidden || !state.session || !state.doc) return;
+    flush().then(function () { return refresh(); });
   });
 
   state.session = readSession();
