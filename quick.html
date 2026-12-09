@@ -142,6 +142,25 @@ select:focus,input:focus{border-color:var(--line-strong)}
 <script>
 (function () {
   'use strict';
+  // Replaced by the build with this build's stamp. Bound to a home-screen icon
+  // the URL never changes, so a cached older copy has to notice a newer build
+  // and move itself onto a fresh URL instead of asking the user to do it.
+  var BUILD = 'c790acc17a0a';
+  (function refreshWhenStale() {
+    if (!window.fetch || BUILD.indexOf('__') === 0) return;
+    var check = fetch('quick-version.txt?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (response) { return response.ok ? response.text() : ''; })
+      .then(function (text) {
+        var stamp = String(text || '').trim();
+        if (!stamp || stamp === BUILD) return;
+        var params = new URLSearchParams(location.search);
+        if (params.get('v') === stamp) return;
+        params.set('v', stamp);
+        location.replace(location.pathname + '?' + params.toString());
+      })
+      .catch(function () { /* offline or file:// — just run what we have */ });
+    return check;
+  })();
   var BASE = 'https://vbeohpzvkostbxthmosf.supabase.co';
   var KEY = 'sb_publishable_ZLLnnKQe6JQmjqsEq6OkZg_Kxqkh2iU';
   var SESSION = 'morrow.cloud.session.v1';
