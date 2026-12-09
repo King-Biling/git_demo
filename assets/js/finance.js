@@ -26,6 +26,8 @@
   };
   let currency = 'CNY';
   let editing = null;
+  // Which side of the ledger the analysis charts are showing.
+  let analysisMode = 'expense';
   let analysis = new Map();
   const conversations = new Map();
   let running = null;
@@ -262,18 +264,31 @@
     const occurred = rows.filter((item) => item.date <= today && item.type !== 'transfer');
     const transfers = rows.filter((item) => item.type === 'transfer');
     const expenses = occurred.filter((item) => item.type === 'expense');
-    const income = occurred.filter((item) => item.type === 'income').reduce((sum, item) => sum + item.cents, 0);
+    const incomes = occurred.filter((item) => item.type === 'income');
+    const income = incomes.reduce((sum, item) => sum + item.cents, 0);
     const expense = expenses.reduce((sum, item) => sum + item.cents, 0);
-    const amounts = expenses.map((item) => item.cents).sort((x, y) => x - y);
-    const middle = Math.floor(amounts.length / 2);
-    const median = amounts.length ? (amounts.length % 2 ? amounts[middle] : (amounts[middle - 1] + amounts[middle]) / 2) : null;
+    const medianOf = (list) => {
+      const sorted = list.slice().sort((x, y) => x - y);
+      const middle = Math.floor(sorted.length / 2);
+      return sorted.length ? (sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2) : null;
+    };
+    const median = medianOf(expenses.map((item) => item.cents));
+    const incomeMedian = medianOf(incomes.map((item) => item.cents));
+    const span = M.diffDays(range.start, range.end) + 1;
+    const bucketOf = (date) => span > 730 ? date.slice(0, 4) : span > 90 ? date.slice(0, 7) : date;
     const categories = new Map();
     const timeline = new Map();
     for (const item of expenses) {
       categories.set(item.category, (categories.get(item.category) || 0) + item.cents);
-      const span = M.diffDays(range.start, range.end) + 1;
-      const bucket = span > 730 ? item.date.slice(0, 4) : span > 90 ? item.date.slice(0, 7) : item.date;
-      timeline.set(bucket, (timeline.get(bucket) || 0) + item.cents);
+      timeline.set(bucketOf(item.date), (timeline.get(bucketOf(item.date)) || 0) + item.cents);
+    }
+    // Income gets exactly the same treatment, because "钱从哪来" is as much a
+    // part of the ledger as "钱花到哪去".
+    const incomeCategories = new Map();
+    const incomeTimeline = new Map();
+    for (const item of incomes) {
+      incomeCategories.set(item.category, (incomeCategories.get(item.category) || 0) + item.cents);
+      incomeTimeline.set(bucketOf(item.date), (incomeTimeline.get(bucketOf(item.date)) || 0) + item.cents);
     }
     const previous = route.period === 'all' ? null : route.period === 'range'
       ? { start: range.previous, end: range.previousEnd }
@@ -285,9 +300,12 @@
     const previousEnd = comparisonDays ? M.addDays(previous.start, comparisonDays - 1) : previous?.end;
     const currentComparable = canCompare ? rows.filter((item) => item.date <= comparisonEnd) : [];
     const previousRows = previous ? entries().filter((item) => item.currency === currency && item.date >= previous.start && item.date <= previousEnd) : [];
-    const currentExpense = currentComparable.filter((item) => item.type === 'expense').reduce((sum, item) => sum + item.cents, 0);
-    const previousExpense = previousRows.filter((item) => item.type === 'expense').reduce((sum, item) => sum + item.cents, 0);
-    return { range, rows, occurredCount: occurred.length, income, expense, median, expenseCount: expenses.length, transferCount: transfers.length, transferred: transfers.reduce((sum, item) => sum + item.cents, 0), futureCount: rows.filter((item) => item.date > today).length, categories: [...categories].sort((x, y) => y[1] - x[1]), timeline: [...timeline].sort((x, y) => x[0].localeCompare(y[0])), activeDays: new Set(occurred.map((item) => item.date)).size, comparison: { canCompare, start: range.start, end: comparisonEnd, previousStart: previous?.start, previousEnd, currentCount: currentComparable.length, previousCount: previousRows.length, currentExpense, previousExpense } };
+    const sumOf = (list, kind) => list.filter((item) => item.type === kind).reduce((sum, item) => sum + item.cents, 0);
+    const currentExpense = sumOf(currentComparable, 'expense');
+    const previousExpense = sumOf(previousRows, 'expense');
+    const currentIncome = sumOf(currentComparable, 'income');
+    const previousIncome = sumOf(previousRows, 'income');
+    return { range, rows, occurredCount: occurred.length, income, expense, median, incomeMedian, incomeCount: incomes.length, expenseCount: expenses.length, transferCount: transfers.length, transferred: transfers.reduce((sum, item) => sum + item.cents, 0), futureCount: rows.filter((item) => item.date > today).length, categories: [...categories].sort((x, y) => y[1] - x[1]), timeline: [...timeline].sort((x, y) => x[0].localeCompare(y[0])), incomeCategories: [...incomeCategories].sort((x, y) => y[1] - x[1]), incomeTimeline: [...incomeTimeline].sort((x, y) => x[0].localeCompare(y[0])), activeDays: new Set(occurred.map((item) => item.date)).size, comparison: { canCompare, start: range.start, end: comparisonEnd, previousStart: previous?.start, previousEnd, currentCount: currentComparable.length, previousCount: previousRows.length, currentExpense, previousExpense, currentIncome, previousIncome } };
   }
   function chartRows(items, total, max = Math.max(...items.map((item) => item[1]), 1), selectable = false) {
     return items.map(([name, cents], index) => `<div class="finance-chart-row">${selectable ? `<button type="button" class="text-btn finance-chart-category" data-finance-category="${a(name)}" aria-label="查看${a(name)}的流水"><i class="finance-chart-dot" style="background:var(--chart-${(index % 8) + 1})"></i>${h(name)}</button>` : `<span><i class="finance-chart-dot" style="background:var(--chart-${(index % 8) + 1})"></i>${h(name)}</span>`}<i class="finance-chart-track"><b style="width:${Math.max(0, Math.min(100, cents / max * 100))}%;background:var(--chart-${(index % 8) + 1})"></b></i><strong>${h(money(cents))}</strong>${total ? `<small>${(100 * cents / total).toFixed(1)}%</small>` : ''}</div>`).join('');
@@ -295,7 +313,7 @@
   // A ring for the category mix. Small slices are folded into 其他 so the ring
   // stays readable and the legend never turns into a wall of text. Every real
   // slice is a button that filters the flow for that category.
-  function donutChart(categories, total) {
+  function donutChart(categories, total, centerLabel = '已记支出', ariaLabel = '支出分类占比') {
     if (!total) return '';
     const top = categories.slice(0, 6);
     const rest = categories.slice(6).reduce((sum, item) => sum + item[1], 0);
@@ -311,7 +329,7 @@
     const legend = slices.map(([name, cents, synthetic], index) => `<li>${synthetic
       ? `<span><i style="background:var(--chart-${(index % 8) + 1})"></i>${h(name)}</span>`
       : `<button type="button" class="text-btn" data-finance-category="${a(name)}"><i style="background:var(--chart-${(index % 8) + 1})"></i>${h(name)}</button>`}<b>${(100 * cents / total).toFixed(1)}%</b><small>${h(money(cents))}</small></li>`).join('');
-    return `<div class="finance-donut-wrap"><div class="finance-donut" style="background:conic-gradient(${stops.join(',')})" role="img" aria-label="支出分类占比"><span><b>${h(money(total))}</b><small>已记支出</small></span></div><ul class="finance-donut-legend">${legend}</ul></div>`;
+    return `<div class="finance-donut-wrap"><div class="finance-donut" style="background:conic-gradient(${stops.join(',')})" role="img" aria-label="${a(ariaLabel)}"><span><b>${h(money(total))}</b><small>${h(centerLabel)}</small></span></div><ul class="finance-donut-legend">${legend}</ul></div>`;
   }
   function compactMoney(cents) {
     const value = cents / 100;
@@ -323,7 +341,7 @@
   // Bars for the spending rhythm. Each bar links to the period it belongs to, so
   // a spike is one click away from the entries behind it. Labels thin out on long
   // ranges so the axis never becomes an unreadable smear on a phone.
-  function trendChart(items, emptyText, hrefOf) {
+  function trendChart(items, emptyText, hrefOf, noun = '支出') {
     if (!items.length) return `<p class="finance-empty">${h(emptyText)}</p>`;
     const max = Math.max(...items.map((item) => item[1]), 1);
     const step = Math.max(1, Math.ceil(items.length / 12));
@@ -331,9 +349,9 @@
     const bars = items.map(([label, cents], index) => {
       const height = Math.max(2, cents / max * 100);
       const showLabel = index % step === 0 || index === items.length - 1;
-      return `<a class="finance-trend-bar" href="${a(hrefOf(label))}" title="${a(`${label} ${money(cents)}`)}" aria-label="${a(`${label} 支出 ${money(cents)}，点击查看`)}"><span class="finance-trend-value${dense ? ' is-hidden' : ''}">${h(compactMoney(cents))}</span><i style="height:${height.toFixed(1)}%"></i><small>${showLabel ? h(label.length > 5 ? label.slice(5) : label) : ''}</small></a>`;
+      return `<a class="finance-trend-bar" href="${a(hrefOf(label))}" title="${a(`${label} ${money(cents)}`)}" aria-label="${a(`${label} ${noun} ${money(cents)}，点击查看`)}"><span class="finance-trend-value${dense ? ' is-hidden' : ''}">${h(compactMoney(cents))}</span><i style="height:${height.toFixed(1)}%"></i><small>${showLabel ? h(label.length > 5 ? label.slice(5) : label) : ''}</small></a>`;
     }).join('');
-    return `<div class="finance-trend" aria-label="支出节奏，点柱子查看对应日期的流水">${bars}</div>`;
+    return `<div class="finance-trend" aria-label="${a(noun)}节奏，点柱子查看对应日期的流水">${bars}</div>`;
   }
   function context(route, stats) {
     const comparison = stats.comparison;
@@ -342,10 +360,12 @@
     return [
       `财务账本周期：${route.period}，${stats.range.start} 至 ${stats.range.end}；币种 ${currency}。`,
       stats.occurredCount ? `收入 ${money(stats.income)}，支出 ${money(stats.expense)}，净收支 ${money(stats.income - stats.expense)}；共 ${stats.occurredCount} 笔，${stats.activeDays} 天有记录。` : '该周期尚无账本记录，无法计算收支或判断消费情况。',
-      `单笔支出中位数：${stats.median === null ? '没有支出记录' : money(stats.median)}，样本 ${stats.expenseCount} 笔。`,
+      `单笔支出中位数：${stats.median === null ? '没有支出记录' : money(stats.median)}，样本 ${stats.expenseCount} 笔；单笔收入中位数：${stats.incomeMedian === null ? '没有收入记录' : money(stats.incomeMedian)}，样本 ${stats.incomeCount} 笔。`,
       `支出分类：${stats.categories.slice(0, 20).map(([name, value]) => `${name} ${money(value)}（${(value / stats.expense * 100).toFixed(1)}%）`).join('；') || '没有支出记录'}${stats.categories.length > 20 ? `；另有 ${stats.categories.length - 20} 个分类` : ''}。`,
+      `收入来源：${stats.incomeCategories.slice(0, 20).map(([name, value]) => `${name} ${money(value)}（${(value / stats.income * 100).toFixed(1)}%）`).join('；') || '没有收入记录'}${stats.incomeCategories.length > 20 ? `；另有 ${stats.incomeCategories.length - 20} 个分类` : ''}。`,
       `支出时间分布：${stats.timeline.map(([date, value]) => `${date} ${money(value)}`).join('；') || '没有支出记录'}。`,
-      comparison.canCompare && comparison.currentCount && comparison.previousCount ? `可比记录：${comparison.start} 至 ${comparison.end} 支出 ${money(comparison.currentExpense)}，${comparison.previousStart} 至 ${comparison.previousEnd} 支出 ${money(comparison.previousExpense)}。` : '没有足够的两周期记录进行比较。',
+      `收入时间分布：${stats.incomeTimeline.map(([date, value]) => `${date} ${money(value)}`).join('；') || '没有收入记录'}。`,
+      comparison.canCompare && comparison.currentCount && comparison.previousCount ? `可比记录：${comparison.start} 至 ${comparison.end} 支出 ${money(comparison.currentExpense)}、收入 ${money(comparison.currentIncome)}；${comparison.previousStart} 至 ${comparison.previousEnd} 支出 ${money(comparison.previousExpense)}、收入 ${money(comparison.previousIncome)}。` : '没有足够的两周期记录进行比较。',
       !budget.invalid && (budget.total || budget.categories.length) ? `${budget.month} 月预算（按整月已发生支出）：${budget.total ? `总预算 ${money(budget.total)}、已记支出 ${money(budget.spent)}；` : ''}${budget.categories.map(item => `${item.name}预算 ${money(item.cents)}、已记支出 ${money(item.spent)}`).join('；')}。` : '',
       `账户余额（截至今天，各币种分开）：日常可用 ${money(book.daily)}；${book.list.length ? book.list.map((bucket) => `${bucket.name} ${money(bucket.balance)}`).join('、') : '还没有储蓄账户'}；储蓄合计 ${money(book.savingsTotal)}，两边合计 ${money(book.total)}。本周期有 ${stats.transferCount} 笔账户转移，共 ${money(stats.transferred)}，不计入收支。`,
       stats.futureCount ? `其中 ${stats.futureCount} 笔日期尚未来到，请勿表述为已经发生。` : '',
@@ -358,14 +378,23 @@
     const stats = summarize(route);
     const saved = editing && entries().find((entry) => entry.id === editing);
     const selected = saved || { date: route.anchor, type: 'expense', currency, account: 'daily', category: '', note: '', time: '', cents: null };
-    const categoryMax = Math.max(1, ...stats.categories.map((item) => item[1]));
-    const bars = chartRows(stats.categories.slice(0, 8), stats.expense, categoryMax, true) + (stats.categories.length > 8 ? `<details><summary>查看其他 ${stats.categories.length - 8} 个分类</summary>${chartRows(stats.categories.slice(8), stats.expense, categoryMax, true)}</details>` : '');
-    const timeline = chartRows(stats.timeline, 0);
+    // One switch drives the ring, the rhythm and the category drill-down, so
+    // income is analysed with exactly the same vocabulary as spending.
+    const mode = analysisMode === 'income' ? 'income' : 'expense';
+    const shownCategories = mode === 'income' ? stats.incomeCategories : stats.categories;
+    const shownTimeline = mode === 'income' ? stats.incomeTimeline : stats.timeline;
+    const shownTotal = mode === 'income' ? stats.income : stats.expense;
+    const categoryMax = Math.max(1, ...shownCategories.map((item) => item[1]));
+    const bars = chartRows(shownCategories.slice(0, 8), shownTotal, categoryMax, true) + (shownCategories.length > 8 ? `<details><summary>查看其他 ${shownCategories.length - 8} 个分类</summary>${chartRows(shownCategories.slice(8), shownTotal, categoryMax, true)}</details>` : '');
     const comparison = stats.comparison;
-    const comparisonText = comparison.canCompare && comparison.currentCount && comparison.previousCount
-      ? `${comparison.start} 至 ${comparison.end} 的已记支出 ${money(comparison.currentExpense)}，${comparison.previousStart} 至 ${comparison.previousEnd} 为 ${money(comparison.previousExpense)}。${comparison.previousExpense ? `变化 ${((comparison.currentExpense - comparison.previousExpense) / comparison.previousExpense * 100).toFixed(1)}%。` : '上一周期无已记支出，暂不计算百分比。'}`
+    const comparisonReady = comparison.canCompare && comparison.currentCount && comparison.previousCount;
+    const changeText = (current, previous, noun) => previous
+      ? `变化 ${((current - previous) / previous * 100).toFixed(1)}%`
+      : `上一周期无已记${noun}，暂不计算百分比`;
+    const comparisonText = comparisonReady
+      ? `${comparison.start} 至 ${comparison.end} 的已记支出 ${money(comparison.currentExpense)}（${changeText(comparison.currentExpense, comparison.previousExpense, '支出')}）；已记收入 ${money(comparison.currentIncome)}（${changeText(comparison.currentIncome, comparison.previousIncome, '收入')}）。对比区间 ${comparison.previousStart} 至 ${comparison.previousEnd}：支出 ${money(comparison.previousExpense)}、收入 ${money(comparison.previousIncome)}。`
       : route.period === 'all' ? '全部记录没有前一个比较周期，可选择时间段后比较。' : '两个比较范围均有记录后显示变化。';
-    const comparisonBars = comparison.canCompare && comparison.currentCount && comparison.previousCount ? chartRows([[`本期 ${comparison.start} — ${comparison.end}`, comparison.currentExpense], [`前期 ${comparison.previousStart} — ${comparison.previousEnd}`, comparison.previousExpense]], 0) : '';
+    const comparisonBars = comparisonReady ? `${chartRows([[`支出 · 本期 ${comparison.start} — ${comparison.end}`, comparison.currentExpense], [`支出 · 前期 ${comparison.previousStart} — ${comparison.previousEnd}`, comparison.previousExpense]], 0)}${comparison.currentIncome || comparison.previousIncome ? chartRows([[`收入 · 本期 ${comparison.start} — ${comparison.end}`, comparison.currentIncome], [`收入 · 前期 ${comparison.previousStart} — ${comparison.previousEnd}`, comparison.previousIncome]], 0) : ''}` : '';
     const renderRow = (item) => {
       const moved = item.type === 'transfer';
       const pair = moved ? transferKeys(item) : null;
@@ -397,9 +426,9 @@
     const book = balances(currency);
     const presets = categoryPresets();
     const categoryNames = categoryOptions(currency);
-    const ring = donutChart(stats.categories, stats.expense);
+    const ring = donutChart(shownCategories, shownTotal, mode === 'income' ? '已记收入' : '已记支出', mode === 'income' ? '收入来源占比' : '支出分类占比');
     const bucketHref = (label) => label.length === 4 ? `#/finance/year/${label}-01-01` : label.length === 7 ? `#/finance/month/${label}-01` : `#/finance/day/${label}`;
-    const trend = trendChart(stats.timeline, '当前周期还没有支出。', bucketHref);
+    const trend = trendChart(shownTimeline, mode === 'income' ? '当前周期还没有收入。' : '当前周期还没有支出。', bucketHref, mode === 'income' ? '收入' : '支出');
     const accountRows = entries().filter((item) => item.currency === currency && (item.type === 'transfer' || entryAccountKey(item) !== DAILY))
       .sort((x, y) => y.date.localeCompare(x.date) || String(y.createdAt).localeCompare(String(x.createdAt))).slice(0, 12);
     const accountChoices = [{ key: DAILY, name: '日常可用', balance: book.daily }].concat(book.list.map((bucket) => ({ key: bucketKey(bucket.id), name: bucket.name, balance: bucket.balance })));
@@ -433,9 +462,14 @@
       ${stats.futureCount ? `<p class="finance-stat">其中 ${stats.futureCount} 笔属于未来日期，未计入已发生收支统计。</p>` : ''}
       ${stats.transferCount ? `<p class="finance-stat">另有 ${stats.transferCount} 笔账户转账，共 ${h(money(stats.transferred))}，只改变钱放在哪，不计入收入或支出。</p>` : ''}
       ${budgetPanel(route)}
-      <div class="finance-grid"><section class="finance-panel"><h2>支出分类</h2><p>占已记录支出的比例</p>${ring || '<p class="finance-empty">当前周期还没有支出。</p>'}${bars ? `<details class="finance-chart-details"><summary>按分类看金额</summary>${bars}</details>` : ''}</section><section class="finance-panel"><h2>支出节奏</h2><p>${bucketLabel}汇总</p>${trend}</section></div>
-      <div class="finance-stat">单笔支出中位数 ${stats.median === null ? '暂无数据' : h(money(stats.median))} · 样本 ${stats.expenseCount} 笔${hint('中位数只统计本周期有记录的支出。未记录的日期不能视为零消费，样本少时波动较大。')}</div>
-      <section class="finance-panel"><div class="section-head"><h2>周期比较${hint('与相邻周期等长的日期比较；今天尚未结束，不纳入比较。记录不完整会影响结果。')}</h2></div>${comparisonBars}<p>${h(comparisonText)}</p></section></div>
+      <div class="finance-mode" role="group" aria-label="分析口径">
+        <button type="button" data-finance-mode="expense" aria-pressed="${mode === 'expense'}">看支出</button>
+        <button type="button" data-finance-mode="income" aria-pressed="${mode === 'income'}">看收入</button>
+        <span>${mode === 'income' ? `收入 ${h(money(stats.income))} · ${stats.incomeCount} 笔` : `支出 ${h(money(stats.expense))} · ${stats.expenseCount} 笔`}</span>
+      </div>
+      <div class="finance-grid"><section class="finance-panel"><h2>${mode === 'income' ? '收入来源' : '支出分类'}</h2><p>${mode === 'income' ? '占已记录收入的比例' : '占已记录支出的比例'}</p>${ring || `<p class="finance-empty">当前周期还没有${mode === 'income' ? '收入' : '支出'}。</p>`}${bars ? `<details class="finance-chart-details"><summary>按分类看金额</summary>${bars}</details>` : ''}</section><section class="finance-panel"><h2>${mode === 'income' ? '收入节奏' : '支出节奏'}</h2><p>${bucketLabel}汇总</p>${trend}</section></div>
+      <div class="finance-stat">单笔支出中位数 ${stats.median === null ? '暂无数据' : h(money(stats.median))}（${stats.expenseCount} 笔） · 单笔收入中位数 ${stats.incomeMedian === null ? '暂无数据' : h(money(stats.incomeMedian))}（${stats.incomeCount} 笔）${hint('中位数只统计本周期有记录的条目。未记录的日期不能视为零，样本少时波动较大。')}</div>
+      <section class="finance-panel"><div class="section-head"><h2>周期比较${hint('与相邻周期等长的日期比较；今天尚未结束，不纳入比较。收入与支出分别比较，记录不完整会影响结果。')}</h2></div>${comparisonBars}<p>${h(comparisonText)}</p></section></div>
       <section class="finance-panel" data-mobile-panel="entry"><h2>${saved ? '编辑一笔' : '记一笔'}</h2>${invalidLedger() ? '<p class="cloud-warning">账本数据格式无法识别，请先导出完整备份。</p>' : ''}<form data-finance-form class="finance-form">
         <label>收支<select name="type"><option value="expense" ${selected.type === 'expense' ? 'selected' : ''}>支出</option><option value="income" ${selected.type === 'income' ? 'selected' : ''}>收入</option></select></label>
         <label>账户<select name="account">${accountOptionsHtml(entryAccountKey(selected))}</select></label>
@@ -665,9 +699,18 @@
       M.showToast?.('分类已从预设删除。');
       return;
     }
+    const modeButton = event.target.closest('[data-finance-mode]');
+    if (modeButton?.hasAttribute('data-finance-mode') && M.state.route.name === 'finance') {
+      const next = modeButton.dataset.financeMode === 'income' ? 'income' : 'expense';
+      if (next !== analysisMode) { analysisMode = next; M.render({ scrollTop: false }); }
+      return;
+    }
     const categoryButton = event.target.closest('[data-finance-category]');
     if (categoryButton?.hasAttribute('data-finance-category') && M.state.route.name === 'finance') {
-      filters.type = 'expense'; filters.query = ''; filters.category = categoryButton.dataset.financeCategory;
+      // The drill-down follows whichever side of the ledger is on screen.
+      filters.type = analysisMode === 'income' ? 'income' : 'expense';
+      filters.query = '';
+      filters.category = categoryButton.dataset.financeCategory;
       M.selectMobileSection?.('finance', 'records'); M.render({ scrollTop: false });
       document.querySelector('[data-finance-records]')?.scrollIntoView({ block: 'start' }); return;
     }

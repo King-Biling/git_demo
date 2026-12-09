@@ -3838,6 +3838,11 @@ html[data-theme="night"] .goal-field > span i {
 .finance-ai [data-finance-analysis]:empty { display: none; }
 .finance-chat { display: flex; align-items: end; gap: 10px; margin-top: 18px; }
 .finance-chat label { flex: 1; }
+/* One switch for the analysis side: spending or income. */
+.finance-mode { display: flex; align-items: center; gap: 6px; margin: 22px 0 14px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper-2); }
+.finance-mode button { flex: 0 0 auto; border: 0; border-radius: 7px; padding: 8px 14px; background: transparent; color: var(--ink-2); font: 600 13px var(--font-ui); cursor: pointer; transition: background .16s var(--ease), color .16s var(--ease); }
+.finance-mode button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.finance-mode span { margin-left: auto; padding-right: 6px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Ledger: accounts, charts, category manager */
 .finance-accounts-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 4px 0 14px; }
 .finance-account-card { display: grid; gap: 4px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 2px; background: var(--paper-2); }
@@ -3937,6 +3942,9 @@ html[data-theme="night"] .goal-field > span i {
   .finance-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .finance-metrics > div { padding: 14px; border-bottom: 1px solid var(--line); }
   .finance-grid { grid-template-columns: 1fr; }
+  .finance-mode { gap: 4px; padding: 4px; }
+  .finance-mode button { flex: 1 1 auto; padding: 8px 10px; font-size: 12.5px; }
+  .finance-mode span { flex: 1 1 100%; order: 3; margin: 2px 0 0; padding: 2px 4px 0; text-align: right; }
   .finance-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .finance-field-wide { grid-column: 1 / -1; }
   .finance-chip { padding: 7px 12px; font-size: 13px; }
