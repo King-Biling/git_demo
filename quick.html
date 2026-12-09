@@ -68,8 +68,15 @@ main{max-width:520px;margin:0 auto;padding:18px 16px calc(30px + env(safe-area-i
 
 /* fields */
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
-.grid3{display:grid;grid-template-columns:1.25fr 1fr auto;gap:10px;align-items:end;margin-top:12px}
-.now-btn{padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink-2);font:500 13px var(--ui);cursor:pointer;white-space:nowrap}
+.grid3{display:grid;grid-template-columns:1.45fr 1.05fr auto;gap:10px;align-items:end;margin-top:12px}
+/* iOS draws its own chrome on date/time inputs, which fights the paper theme.
+   The real input sits invisibly on top; the visible label is ours. */
+.pick{position:relative;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:42px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);cursor:pointer}
+.pick:active{background:var(--paper-3)}
+.pick b{font:500 15px/1.2 var(--ui);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick i{font-style:normal;font-size:9px;color:var(--faint);flex:0 0 auto;transform:translateY(-1px)}
+.pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;background:transparent;font-size:16px;cursor:pointer;-webkit-appearance:none;appearance:none}
+.now-btn{min-height:42px;padding:9px 13px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink-2);font:500 13px/1.2 var(--ui);cursor:pointer;white-space:nowrap}
 .now-btn:active{background:var(--paper-3)}
 label.field{display:grid;gap:5px;font-size:11.5px;letter-spacing:.04em;color:var(--faint)}
 label.field.full{margin-top:12px}
@@ -98,7 +105,7 @@ select:focus,input:focus{border-color:var(--line-strong)}
 
 /* The generic field rule below would otherwise win over .amount-line input:
    same specificity, later in the sheet. This one outranks it. */
-.amount-line input[type=text]{width:min(230px,64%);padding:0;border:0;border-radius:0;background:transparent;color:var(--ink);font:400 38px/1.15 var(--serif);text-align:center;font-variant-numeric:tabular-nums}
+.amount-line input[type=text]{width:min(212px,56%);padding:0;border:0;border-radius:0;background:transparent;color:var(--ink);font:400 38px/1.15 var(--serif);text-align:center;font-variant-numeric:tabular-nums}
 .amount-line input[type=text]::placeholder{color:var(--paper-4)}
 
 /* save + feedback */
@@ -240,6 +247,13 @@ select:focus,input:focus{border-color:var(--line-strong)}
       if (list.indexOf(name) < 0) list.push(name);
     });
     return list;
+  }
+  function dateText(value) {
+    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+    if (!match) return '选日期';
+    var at = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    var week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][at.getDay()];
+    return (at.getMonth() + 1) + '月' + at.getDate() + '日 ' + week;
   }
   function jars() {
     var book = financeDoc().accounts && financeDoc().accounts[state.draft.currency];
@@ -417,8 +431,8 @@ select:focus,input:focus{border-color:var(--line-strong)}
           return '<option' + (code === state.draft.currency ? ' selected' : '') + '>' + code + '</option>';
         }).join('') + '</select></label></div>'
       + '<div class="grid3">'
-      + '<label class="field">日期<input id="date" type="date" value="' + esc(state.draft.date) + '"></label>'
-      + '<label class="field">时间<input id="time" type="time" value="' + esc(state.draft.time) + '"></label>'
+      + '<label class="field">日期<span class="pick"><input id="date" type="date" value="' + esc(state.draft.date) + '" aria-label="日期"><b id="dateLabel">' + esc(dateText(state.draft.date)) + '</b><i aria-hidden="true">▾</i></span></label>'
+      + '<label class="field">时间<span class="pick"><input id="time" type="time" value="' + esc(state.draft.time) + '" aria-label="时间"><b id="timeLabel">' + esc(state.draft.time || '选时间') + '</b><i aria-hidden="true">▾</i></span></label>'
       + '<button type="button" class="now-btn" id="nowBtn">现在</button></div>'
       + '<label class="field full">备注<input id="note" type="text" maxlength="120" placeholder="选填" value="' + esc(state.draft.note) + '"></label>'
       + '<button class="save" id="save" type="button">保存</button>'
@@ -458,18 +472,34 @@ select:focus,input:focus{border-color:var(--line-strong)}
     root.querySelector('#save').addEventListener('click', submit);
     input.addEventListener('keydown', function (event) { if (event.key === 'Enter') submit(); });
     root.querySelector('#nowBtn').addEventListener('click', function () {
-      state.draft.date = today();
-      state.draft.time = clock();
-      var d = root.querySelector('#date');
-      var t = root.querySelector('#time');
-      if (d) d.value = state.draft.date;
-      if (t) t.value = state.draft.time;
+      setNow();
       setStatus('已设为现在。');
     });
+    root.querySelector('#date').addEventListener('change', refreshDateLabels);
+    root.querySelector('#time').addEventListener('change', refreshDateLabels);
 
     paint();
     paintPending();
     setTimeout(function () { input.focus(); }, 60);
+  }
+
+  // The native inputs are invisible; these labels are what the user reads.
+  function refreshDateLabels() {
+    var dateNode = root.querySelector('#date');
+    var timeNode = root.querySelector('#time');
+    var dateLabel = root.querySelector('#dateLabel');
+    var timeLabel = root.querySelector('#timeLabel');
+    if (dateNode && dateLabel) dateLabel.textContent = dateText(dateNode.value);
+    if (timeNode && timeLabel) timeLabel.textContent = timeNode.value || '选时间';
+  }
+  function setNow() {
+    state.draft.date = today();
+    state.draft.time = clock();
+    var dateNode = root.querySelector('#date');
+    var timeNode = root.querySelector('#time');
+    if (dateNode) dateNode.value = state.draft.date;
+    if (timeNode) timeNode.value = state.draft.time;
+    refreshDateLabels();
   }
 
   // Everything below the form is live: balances, today's total, categories and
@@ -656,9 +686,10 @@ select:focus,input:focus{border-color:var(--line-strong)}
     state.draft.amount = '';
     // A past date is kept on purpose (batch entry); today rolls the clock forward.
     if (pickedDate === today()) {
-      var timeNode = root.querySelector('#time');
       state.draft.time = clock();
+      var timeNode = root.querySelector('#time');
       if (timeNode) timeNode.value = state.draft.time;
+      refreshDateLabels();
     }
     setStatus('已记下 ' + money(cents, currency) + ' · ' + category, 'ok');
     paintPending();
