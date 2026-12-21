@@ -45,7 +45,8 @@
     if (!root || typeof root.querySelectorAll !== 'function') return;
     root.querySelectorAll('[data-mobile-group]').forEach((group) => {
       const name = group.dataset.mobileGroup;
-      const selected = mobileSections.get(name) || group.dataset.mobileDefault;
+      const preferred = mobileSections.get(name);
+      const selected = preferred && [...group.querySelectorAll('[data-mobile-section]')].some(button => button.dataset.mobileSection === preferred) ? preferred : group.dataset.mobileDefault;
       group.dataset.mobileActive = selected;
       group.querySelectorAll('[data-mobile-panel]').forEach((panel) => {
         panel.classList.toggle('mobile-panel-inactive', !panel.dataset.mobilePanel.split(/\s+/).includes(selected));
@@ -74,7 +75,7 @@
     const preference = S.data && S.data.settings.startPage || 'auto';
     const home = preference === 'auto' ? (new Date().getHours() >= 19 ? 'plan' : 'today') : preference;
     const name = parts[0] || home;
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(parts[1] || '') ? parts[1] : null;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(parts[1] || '') && M.isoLocal(M.parseISO(parts[1])) === parts[1] ? parts[1] : null;
     if (name === 'today') return { name: 'today', date: M.todayISO() };
     if (name === 'archive') return { name: 'archive' };
     if (name === 'finance') {
@@ -758,7 +759,8 @@
     }
     S.ui.focus = null;
     focusNotified = false;
-    renderOverlay();
+    if (f && S.route.name === 'today' && location.hash === '#/today') render({ scrollTop: false });
+    else renderOverlay();
   }
 
   function formatTimer(ms) {
@@ -770,10 +772,11 @@
     const f = S.ui.focus;
     if (!f) return;
     if (!f.paused) {
-      f.remainingMs = Math.max(0, f.totalMs - (Date.now() - f.startedAt));
+      f.remainingMs = M.clamp(f.totalMs - (Date.now() - f.startedAt), 0, f.totalMs);
       if (f.remainingMs <= 0 && !focusNotified) {
         f.paused = true;
         focusNotified = true;
+        renderOverlay();
         showToast('时间到了。完成，或者再给自己五分钟。');
         persistFocus();
       }
@@ -805,7 +808,7 @@
       f.paused = false;
       f.startedAt = Date.now() - (f.totalMs - f.remainingMs);
     } else {
-      f.remainingMs = Math.max(0, f.totalMs - (Date.now() - f.startedAt));
+      f.remainingMs = M.clamp(f.totalMs - (Date.now() - f.startedAt), 0, f.totalMs);
       f.paused = true;
     }
     renderOverlay();
@@ -842,7 +845,8 @@
       markDirty(f.date);
       saveSoon();
     }
-    closeFocus();
+    S.ui.focus = null;
+    focusNotified = false;
     render({ scrollTop: false });
     showToast('完成了。把这一刻收下。');
   }
@@ -872,7 +876,7 @@
       M.aiConfig.load(true).then(() => {
         const active = document.activeElement;
         const typingAI = active && typeof active.matches === 'function' && active.matches('[data-ai-key], [data-ai-model-input]');
-        if (S.ui.modal === 'settings' && !S.ui.confirm && !typingAI) renderOverlay();
+        if (S.ui.modal === 'settings' && !S.ui.confirm && !typingAI && !active?.matches?.('input, textarea, select') && !$('[data-cloud-email]')?.value && !$('[data-cloud-password]')?.value) renderOverlay();
       });
     }
   }
@@ -1527,6 +1531,18 @@
     const target = event.target;
     const typing = target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable);
 
+    if (key === 'Enter' && !event.isComposing && !composing && typing) {
+      if (target.matches('[data-cloud-password]')) {
+        event.preventDefault();
+        target.closest('.cloud-settings')?.querySelector('[data-cloud-action="login"]')?.click();
+        return;
+      }
+      if (meta && target.matches('[data-ai-question]')) {
+        event.preventDefault();
+        target.closest('.review-ai')?.querySelector('[data-ai-generate]')?.click();
+        return;
+      }
+    }
     if (meta && key.toLowerCase() === 'k') {
       event.preventDefault();
       if (S.ui.palette) closePalette();
@@ -1687,7 +1703,7 @@
         updateMobileSections(group.parentElement);
         const modalBody = group.closest?.('.modal-body');
         if (modalBody) modalBody.scrollTop = 0;
-        else if (window.matchMedia?.('(max-width: 980px), (max-width: 1366px) and (pointer: coarse)').matches) group.scrollIntoView?.({ block: 'start' });
+        else if (group.getBoundingClientRect?.().top < 0) group.scrollIntoView?.({ block: 'start' });
       }
       return;
     }
@@ -1927,7 +1943,9 @@
         renderOverlay();
         break;
       case 'open-settings':
+        if (['connection', 'storage'].includes(actionEl.dataset.section)) M.selectMobileSection('settings', actionEl.dataset.section);
         openSettings();
+        if (actionEl.dataset.section === 'storage') document.querySelector('[data-mobile-panel="storage"]')?.scrollIntoView?.({block:'start'});
         break;
       case 'open-shortcuts':
         openShortcuts();
@@ -1988,6 +2006,14 @@
       case 'backup-now':
         backupNow();
         break;
+      case 'download-original': {
+        const key = actionEl.dataset.copy;
+        if (S.demo || M.storage.mode === 'cloud' || !/^morrow\.damaged\.v1\.\d{13}$/.test(key)) break;
+        const raw = localStorage.getItem(key);
+        if (raw !== null) downloadText(`morrow-original-${key.split('.').pop()}.json`, raw);
+        else showToast('找不到这份本地副本。');
+        break;
+      }
       case 'export-json':
         exportJSON();
         break;
@@ -2152,7 +2178,7 @@
   }
 
   function localModeHint() {
-    if (S.demo || M.storage.mode !== 'local') return;
+    if (S.demo || M.storage.mode !== 'local' || M.cloud?.useRemoteReview?.()) return;
     let shown = false;
     try {
       shown = localStorage.getItem('morrow.localHint') === '1';
@@ -2174,8 +2200,8 @@
 
   async function boot() {
     app.innerHTML = `<div class="boot-screen"><div class="boot-mark">M<span>·</span></div><p>MORROW · 明日</p><em>正在打开手帐…</em></div>`;
-    const loaded = await M.storage.load();
     S.demo = new URLSearchParams(location.search).has('demo');
+    const loaded = S.demo ? {} : await M.storage.load();
     let importedLocal = false;
     let importedNewer = false;
 
@@ -2229,13 +2255,14 @@
     ensureRouteDay(S.route);
     bindEvents();
     render();
+    S._today = M.todayISO();
     startClock();
     startFocusTimer();
     document.body.classList.add('booted');
     if (M.aiConfig) {
       M.aiConfig.load().then(() => {
-        if (S.ui.modal === 'settings') renderOverlay();
-        else if (S.route.name === 'review') render({ scrollTop: false });
+        if (S.ui.modal === 'settings' && !document.activeElement?.matches?.('input,textarea,select') && !$('[data-cloud-email]')?.value && !$('[data-cloud-password]')?.value) renderOverlay();
+        else if (!S.ui.modal && S.route.name === 'review' && !$('[data-ai-question]')?.value && !document.activeElement?.matches?.('textarea,input,select')) render({ scrollTop: false });
       });
     }
     if (importedLocal && loaded.serverUp) {
@@ -2246,7 +2273,7 @@
       localModeHint();
     }
     if (M.storage.mode === 'cloud') { M.cloud.startPolling(); if (M.cloud.state.status === 'pending') M.cloud.sync(); }
-    if (S.demo) window.setTimeout(() => showToast('这是示例模式，不会写入你的存档。'), 500);
+
   }
 
   M.enterCloud = function (data) {
@@ -2300,6 +2327,26 @@
   M.saveNow = saveNow;
 
   boot().catch((err) => {
+    if (typeof err.localOriginal === 'string') {
+      app.innerHTML = `<div class="boot-screen"><div class="boot-mark">M<span>·</span></div><p>本机存档需要检查</p>
+        <em role="alert">${M.escapeHTML(err.message)}</em>
+        <p>保留副本后可重新登录。旧文件可在本机模式的设置里再次下载。</p>
+        <button class="btn primary" data-original>下载原始存档</button>
+        <button class="btn ghost" data-preserve>保留副本后重新打开</button>
+        <a class="text-btn" href="?demo=1#/today">先查看示例</a></div>`;
+      $('[data-original]').onclick = () => downloadText(`morrow-original-${M.todayISO()}.json`, err.localOriginal);
+      $('[data-preserve]').onclick = () => {
+        try {
+          const name = 'morrow.damaged.v1.' + Date.now();
+          if (localStorage.getItem(name) !== null) throw new Error();
+          localStorage.setItem(name, err.localOriginal);
+          if (localStorage.getItem(name) !== err.localOriginal) throw new Error();
+          if (localStorage.getItem('morrow.data.v1') === err.localOriginal) localStorage.removeItem('morrow.data.v1');
+          location.reload();
+        } catch { $('[role="alert"]').textContent = '副本未能确认，原存档仍保留。请先下载原始存档。'; }
+      };
+      return;
+    }
     console.error(err);
     app.innerHTML = `<div class="boot-screen"><div class="boot-mark">M<span>·</span></div><p>MORROW · 明日</p><em>打开时出了点问题：${M.escapeHTML(err.message)}</em><button class="btn ghost" onclick="location.reload()">重试</button></div>`;
   });

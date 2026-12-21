@@ -611,3 +611,104 @@ button.journey-step:hover { border-color: var(--journey-color); transform: trans
   .history-trend-row { grid-template-columns: minmax(54px, 70px) minmax(40px, 1fr) auto; gap: 8px; }
   .history-trend-row small { grid-column: 2 / -1; }
 }
+
+/* Align the masthead with the actual month width, including long English names. */
+@media (min-width:701px) {
+  .masthead-body:not(.no-date) { grid-template-columns:max-content minmax(0,1fr); gap:clamp(22px,3vw,48px); }
+  .date-aside { min-width:max-content }
+}
+.view :is(h1,h2,h3,.exec-title,.task-title,.finance-account-card strong,.review-message-body) { overflow-wrap:anywhere }
+.connection-strip,.review-glance {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  background:color-mix(in srgb,var(--red) 5%,var(--paper-2)); color:var(--ink-2);
+}
+.connection-strip { padding:0 5%; font-size:13px; border-bottom:1px solid var(--line) }
+.connection-strip button,.review-glance button { display:inline-flex; align-items:center; gap:6px; min-height:44px; flex:none; color:var(--red-deep) }
+.connection-strip .icon,.review-glance .icon { width:15px; height:15px }
+.review-glance { border-inline-start:3px solid var(--red); padding:16px 20px; margin:0 0 22px }
+.review-glance strong { color:var(--ink); font-weight:600; font-size:16px }
+.review-glance p { color:var(--ink-2); font-size:14px; margin:6px 0 0; line-height:1.65 }
+.review-fold { margin-bottom:16px; background:var(--paper-2); border:1px solid var(--line) }
+.review-fold > summary { padding:16px 20px; font-size:15px; cursor:pointer; color:var(--ink) }
+.review-fold[open] > summary { border-bottom:1px solid var(--line); margin-bottom:12px; color:var(--red-deep) }
+.review-fold > :is(.review-analysis,.review-panel,.finance-transfer) { border:0; margin:0; padding:18px }
+.finance-transfer small { color:var(--muted); flex-basis:100%; line-height:1.6 }
+.finance-transfer :is(input,select) { width:100%; min-width:0; max-width:100%; font:inherit; font-size:16px; padding:9px; min-height:44px; background:var(--paper); color:var(--ink); border:1px solid var(--line-strong) }
+.partner-prompts,.partner-actions { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:12px 0 }
+.partner-prompts button { border:1px solid var(--line-strong); background:var(--paper-2); color:var(--ink-2); font-size:14px; padding:8px 12px; min-height:44px; border-radius:6px; cursor:pointer }
+.partner-prompts button:hover,.partner-prompts button:focus-visible { border-color:var(--red); color:var(--red-deep) }
+.partner-actions .text-btn { min-height:44px; padding:6px 10px }
+.finance-context { font-size:14px; overflow-wrap:anywhere; line-height:1.7 }
+.finance-context summary { cursor:pointer; padding:12px 0 }
+.finance-context p { white-space:pre-wrap }
+[data-mobile-group] { scroll-margin-top:16px }
+.review-navigation .week-switcher { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; min-width:0 }
+.review-navigation .week-switch-label { line-height:1.55; text-wrap:balance }
+.view.is-entering :is(.masthead,.section,.now-panel,.review-metrics,.archive-toolbar,.plan-side > *,.today-side > *) { animation-duration:160ms; animation-delay:0s }
+html { scroll-padding-block:10px 96px }
+@media (max-width:980px), (max-width:1366px) and (pointer:coarse) {
+  .mobile-section-nav { top:calc(65px + env(safe-area-inset-top)); box-shadow:0 4px 14px color-mix(in srgb,var(--ink) 4%,transparent) }
+  [data-mobile-group] { scroll-margin-top:68px }
+  .settings-sections { scroll-margin-top:0 }
+  #toast-root { bottom:calc(82px + env(safe-area-inset-bottom)); width:max-content; max-width:calc(100vw - 28px) }
+  .view :is(.text-btn,.exec-play,.finance-chip,.review-chart-help summary,.finance-panel summary,.review-ai summary,.review-auto button),.settings-modal .text-btn { min-height:44px }
+  .view .exec-play { min-width:44px }
+  .view .finance-period { align-items:center }
+  .view .finance-period a { display:inline-flex; align-items:center }
+  .review-metrics-new .metric-card { min-width:0 }
+  :is(input,textarea,select) { scroll-margin-top:132px }
+  .modal-body :is(input,textarea,select) { scroll-margin-top:65px }
+  .focus-screen { overflow-y:auto; overscroll-behavior:contain }
+}
+@media (min-width:701px) and (max-width:980px) {
+  .review-visual-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .review-visual-card.is-wide { grid-column:1/-1 }
+  .review-metrics-new { grid-template-columns:repeat(4,minmax(0,1fr)) }
+  .review-metrics-new .metric-card { padding:16px 12px }
+  .review-metrics-new .metric-value { font-size:27px }
+  .review-metrics-new .metric-card:nth-child(-n+2) { border-bottom:0 }
+  .review-metrics-new .metric-card:nth-child(2) { border-right:1px solid var(--line) }
+}
+@media (max-width:700px) {
+  .stage .view { padding-top:16px }
+  .view .masthead { margin-bottom:16px; padding-bottom:14px }
+  .masthead .masthead-body { margin-top:10px; gap:8px }
+  .masthead .title-block h1 { font-size:22px; text-wrap:balance }
+  .masthead .head-sub { margin-top:6px; font-size:13px }
+  .masthead .date-lockup { display:none }
+  .masthead-top { gap:8px }
+  .masthead-tools { width:100% }
+  .masthead-tools:empty { display:none }
+  .masthead:has(.review-navigation) .masthead-body { display:none }
+  .review-navigation .week-switcher { width:100% }
+  .review-navigation .week-switch-label { padding:0 3px; font-size:14px; color:var(--ink) }
+  .review-navigation { gap:6px }
+  .view .review-tabs,.view .range-shortcuts { margin-bottom:10px }
+  .view .range-shortcuts a { flex:1; justify-content:center; padding:6px; min-height:44px }
+  .view .review-metrics-new { grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:14px; gap:8px }
+  .review-metrics-new .metric-card,.review-metrics-new .metric-card:first-child,.review-metrics-new .metric-card:nth-child(-n+2) { padding:12px }
+  .review-metrics-new .metric-value { font-size:24px }
+  .review-glance { flex-direction:column; align-items:start; gap:0; padding:14px 16px 4px }
+  .review-fold > .review-analysis { padding:10px }
+  .view .mobile-section-nav { margin-bottom:14px }
+  .view .finance-head { display:grid; grid-template-columns:1fr; gap:10px; margin-bottom:14px }
+  .finance-head .review-kicker { display:none }
+  .view .finance-head h1 { margin:0 0 4px; font-size:24px }
+  .view .finance-head p { font-size:13px; margin:0 }
+  .view .finance-head-tools { justify-content:space-between; align-items:center; flex-wrap:wrap }
+  .view .finance-head label { display:flex; align-items:center; max-width:none }
+  .view .finance-head label select { width:auto }
+  .view .finance-period { margin-bottom:14px; gap:6px; font-size:13px }
+  .view .finance-period label { display:flex; align-items:center; justify-content:space-between }
+  .view .finance-period input { width:auto; max-width:70% }
+  .finance-accounts-cards .finance-account-card { min-width:0; overflow-wrap:anywhere }
+  .view .finance-transfer label { min-width:0 }
+  .view .now-panel { padding:20px 18px }
+  .view .now-actions { gap:8px }
+  .view .now-actions .btn { padding:10px; min-height:46px }
+  .review-chat-compose textarea,.finance-chat input { font-size:16px }
+}
+@media (prefers-reduced-motion:reduce) {
+  .view.is-entering *,.modal,.toast,.focus-screen { animation:none!important; transition:none!important }
+  html { scroll-behavior:auto }
+}

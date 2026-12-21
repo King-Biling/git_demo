@@ -1,6 +1,8 @@
 (function () {
   'use strict';
   const conversations = new WeakMap();
+  const pending = new WeakMap();
+  const preparing = new WeakSet();
   const editedContexts = new WeakSet();
   let refreshTimer = null;
 
@@ -47,11 +49,41 @@
   }
 
   document.addEventListener('click', async (event) => {
+    const prompt = event.target.closest?.('[data-partner-prompt]');
+    if (prompt) {
+      const field = prompt.closest('.review-ai, .finance-ai')?.querySelector('[data-ai-question], [data-finance-chat] [name="question"]');
+      if (!field || field.disabled) return;
+      if (!field.value.trim() || field.dataset.suggested === field.value) {
+        field.value = prompt.dataset.partnerPrompt;
+        field.dataset.suggested = field.value;
+      }
+      field.focus();
+      field.scrollIntoView({block:'center'});
+      return;
+    }
+    const clear = event.target.closest?.('[data-ai-clear]');
+    if (clear) {
+      const panel = clear.closest('.review-ai');
+      if (pending.has(panel) || preparing.has(panel)) return;
+      conversations.delete(panel);
+      panel.querySelector('[data-ai-thread]').replaceChildren();
+      panel.querySelector('[data-ai-result]').textContent = '本次对话已清空，原来的回顾仍然保留。';
+      clear.hidden = true;
+      return;
+    }
+    const stop = event.target.closest?.('[data-ai-stop]');
+    if (stop) {
+      const request = pending.get(stop.closest('.review-ai'));
+      if (request) { request.cancelled = true; request.controller.abort(); }
+      return;
+    }
     const refresh = event.target.closest && event.target.closest('[data-ai-refresh]');
     if (refresh) { refreshContext(refresh.closest('.review-ai'), true); return; }
     const button = event.target.closest && event.target.closest('[data-ai-generate]');
     if (!button || button.disabled) return;
     const panel = button.closest('.review-ai');
+    if (preparing.has(panel) || pending.has(panel)) return;
+    const scope = window.M.aiConfig?.syncScope?.() || 'local';
     if (window.M.state.demo) {
       const demoStatus = panel.querySelector('[data-ai-result]');
       if (demoStatus) demoStatus.textContent = '示例模式不会发送 AI 请求。退出示例后即可使用。';
@@ -60,11 +92,14 @@
     if (refreshTimer !== null) { clearTimeout(refreshTimer); refreshTimer = null; refreshContext(panel); }
     let model = (panel.querySelector('[data-ai-model]') || {}).value || '';
     if (window.M && window.M.aiConfig) {
-      const scope = window.M.aiConfig.syncScope();
-      const config = await window.M.aiConfig.ensure();
+      preparing.add(panel);
+      let config;
+      try { config = await window.M.aiConfig.ensure(); }
+      catch { panel.querySelector('[data-ai-result]').textContent = '连接暂时不可用，问题还在，可以稍后再试。'; return; }
+      finally { preparing.delete(panel); }
       if (scope !== window.M.aiConfig.syncScope() || panel.isConnected === false) return;
       if (!config) {
-        panel.querySelector('[data-ai-result]').textContent = window.M.aiConfig.state.error || '请先在设置里填入你自己的 API Key，启用回顾伙伴。';
+        panel.querySelector('[data-ai-result]').textContent = window.M.aiConfig.state.error || '请先到设置里连接回顾伙伴，问题会保留在这里。';
         return;
       }
       model = config.model;
@@ -79,11 +114,17 @@
       status.textContent = '记录或问题太长了，请稍作精简后再试。';
       return;
     }
-    const history = (conversations.get(panel) || []).slice(-8);
+    const key = JSON.stringify([scope, window.M.aiConfig?.current?.()?.provider, model]);
+    const previous = conversations.get(panel);
+    const history = previous?.key === key ? previous.turns.slice(-8) : [];
     button.disabled = true;
     field.disabled = true;
     status.textContent = '我正在想，稍等一下…';
     const controller = new AbortController();
+    const request = {controller, cancelled:false};
+    pending.set(panel, request);
+    const stopButton = panel.querySelector('[data-ai-stop]');
+    if (stopButton) stopButton.hidden = false;
     const timer = setTimeout(() => controller.abort(), 90000);
     try {
       const payload = { model, input: context, question, history };
@@ -92,6 +133,9 @@
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
       });
       const data = await response.json();
+      if (panel.isConnected === false || scope !== (window.M.aiConfig?.syncScope?.() || 'local')) return;
+      if (controller.signal.aborted) { status.textContent = request.cancelled ? '已停止。问题还在，可以改一改再发。' : '等待超时，请重试。'; return; }
+      if (panel.querySelector('[data-ai-context]').value.trim() !== context) { status.textContent = '参考记录已改变。问题还在，可以按新记录再问一次。'; return; }
       if (!response.ok || !data.ok) {
         status.textContent = data.error || '这次没有连接上，请稍后再试。';
         return;
@@ -99,13 +143,25 @@
       const answer = data.text || '我暂时没想好怎么回答，可以换个方式问我吗？';
       addMessage(thread, 'user', question);
       addMessage(thread, 'assistant', answer + (data.incomplete ? '\n\n（回答未完整生成，可以再问我一次。）' : ''));
-      conversations.set(panel, [...history, { role: 'user', content: question }, { role: 'assistant', content: answer.slice(0, 2500) }]);
+      conversations.set(panel, {key, turns:[...history, { role: 'user', content: question }, { role: 'assistant', content: answer.slice(0, 2500) }].slice(-8)});
+      if (!panel.querySelector('[data-ai-clear]') && document.createElement && thread.after) {
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.className = 'text-btn';
+        clear.dataset.aiClear = '';
+        clear.textContent = '清空本次对话';
+        thread.after(clear);
+      }
+      const clear = panel.querySelector('[data-ai-clear]');
+      if (clear) clear.hidden = false;
       field.value = '';
       status.textContent = '';
     } catch (error) {
-      status.textContent = error && error.name === 'AbortError' ? '这次等得有点久，请检查网络后再试。' : '暂时无法连接，请检查网络后重试。';
+      status.textContent = request.cancelled ? '已停止。问题还在，可以改一改再发。' : error && error.name === 'AbortError' ? '这次等得有点久，请检查网络后再试。' : '暂时无法连接，请检查网络后重试。';
     } finally {
       clearTimeout(timer);
+      pending.delete(panel);
+      if (stopButton) stopButton.hidden = true;
       button.disabled = false;
       field.disabled = false;
     }

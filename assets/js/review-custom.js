@@ -78,7 +78,7 @@
         <div class="review-auto-output ai-prose" data-auto-output aria-live="polite">${eligible ? '正在准备分析…' : '有记录后，这里会整理值得关注的变化。'}</div>
         <div class="review-auto-actions"><button type="button" class="text-btn" data-auto-preview>查看参考记录</button>${ai && !demo ? '<button type="button" class="text-btn" data-auto-refresh>重新分析</button><span data-auto-status></span>' : ''}</div>
       </div>
-      <details class="review-ai"><summary>和我聊聊这段时间</summary>
+      <details class="review-ai" open><summary>和我聊聊这段时间</summary>${M.views._helpers.partnerQuestions('range')}<button class="text-btn" type="button" data-ai-stop hidden>停止回答</button>
         <details class="review-ai-context"><summary>查看对话参考的记录</summary><textarea data-ai-context aria-label="对话参考的记录">${h(context)}</textarea><button type="button" class="text-btn review-context-refresh" data-ai-refresh>恢复最新记录</button></details>
         <div class="review-conversation" data-ai-thread aria-live="polite"><div class="review-message is-assistant"><span>回顾伙伴</span><div class="review-message-body ai-prose"><p>这段时间里，你想先聊什么？</p></div></div></div>
         <div class="review-chat-compose"><textarea data-ai-question rows="2" maxlength="2000" aria-label="想聊的话"></textarea><button class="btn primary small" type="button" data-ai-generate ${demo ? 'disabled' : ''}>发送</button></div>
@@ -169,7 +169,7 @@
         ${M.views._helpers.hint(demo ? '示例模式不会发送记录。' : ai ? '会使用下方可查看的历史统计与抽样记录，可能产生模型费用。' : '在设置中启用回顾伙伴后，可结合历史记录进行分析。', '关于这段分析')}
         <div class="review-auto-output ai-prose" data-auto-output aria-live="polite">${eligible ? '正在准备分析…' : '有记录后，这里会整理值得关注的变化。'}</div>
         <div class="review-auto-actions"><button type="button" class="text-btn" data-auto-preview>查看参考记录</button>${ai && !demo ? '<button type="button" class="text-btn" data-auto-refresh>重新分析</button><span data-auto-status></span>' : ''}</div>
-      </div><details class="review-ai"><summary>聊聊过去这段时间</summary>
+      </div><details class="review-ai" open><summary>聊聊过去这段时间</summary>${M.views._helpers.partnerQuestions('history')}<button class="text-btn" type="button" data-ai-stop hidden>停止回答</button>
         <details class="review-ai-context"><summary>查看对话参考的记录</summary><textarea data-ai-context aria-label="对话参考的历史记录">${h(aiContext)}</textarea><button type="button" class="text-btn review-context-refresh" data-ai-refresh>恢复最新记录</button></details>
         <div class="review-conversation" data-ai-thread aria-live="polite"><div class="review-message is-assistant"><span>回顾伙伴</span><div class="review-message-body ai-prose"><p>回看过去，你想先聊什么？</p></div></div></div>
         <div class="review-chat-compose"><textarea data-ai-question rows="2" maxlength="2000" aria-label="想聊的话"></textarea><button class="btn primary small" type="button" data-ai-generate ${demo ? 'disabled' : ''}>发送</button></div><div data-ai-result role="status" aria-live="polite"></div>

@@ -865,14 +865,17 @@
   }
 
   function readLocal() {
+    let raw;
+    try { raw = localStorage.getItem('morrow.data.v1'); }
+    catch { throw new Error('无法读取此浏览器的存档。请允许此网站使用本机存储，再点重试。'); }
+    if (raw === null) return null;
     try {
-      const raw = localStorage.getItem('morrow.data.v1');
-      if (!raw) return null;
       const parsed = JSON.parse(raw);
-      return parsed && parsed.days ? parsed : null;
-    } catch {
-      return null;
-    }
+      if (parsed?.days && typeof parsed.days === 'object' && !Array.isArray(parsed.days)) return parsed;
+    } catch { /* preserve the original, even if JSON is incomplete */ }
+    const problem = new Error('这台设备的本地存档格式异常。原文还在，已暂停写入。');
+    problem.localOriginal = raw;
+    throw problem;
   }
 
   const storage = {
@@ -881,7 +884,7 @@
     async load() {
       let serverData = null;
       let serverUp = false;
-      if (location.protocol === 'file:') {
+      if (location.protocol === 'file:' || window.document?.documentElement?.dataset?.morrowHosting === 'cloud') {
         this.mode = 'local';
         return { serverUp: false, serverData: null, localData: readLocal() };
       }

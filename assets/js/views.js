@@ -136,6 +136,7 @@
           </div>
         </header>
         ${s.demo ? `<div class="demo-banner no-print"><span>示例模式 · 这些是演示数据，不会写入你的存档</span><a href="?">退出示例</a></div>` : ''}
+        ${!s.demo && M.storage.mode === 'local' && M.cloud?.useRemoteReview?.() ? `<div class="connection-strip no-print"><span>记录仅保存在此浏览器</span><button class="text-btn" data-action="open-settings" data-section="connection">登录同步 ${icon('arrowRight')}</button></div>` : ''}
         <main class="view" id="view">${content}</main>
       </div>
 
@@ -481,11 +482,11 @@
         <div class="exec-meta">
           <span class="exec-domain"><i></i>${h(d.short)}</span>
           <span>${M.minutesLabel(task.duration)}</span>
-          ${task.start ? `<span>${task.start}</span>` : ''}
+          ${task.start ? `<span>${h(task.start)}</span>` : ''}
           ${task.notes ? `<span class="exec-note">${h(task.notes)}</span>` : ''}
         </div>
       </div>
-      ${task.done ? '' : `<button class="exec-play" data-action="start-focus" data-id="${task.id}" data-date="${day.date}" title="开始专注">${icon('play')}</button>`}
+      ${task.done ? '' : `<button class="exec-play" data-action="start-focus" data-id="${task.id}" data-date="${day.date}" title="${task.focusSession ? '继续专注' : '开始专注'}" aria-label="${task.focusSession ? '继续专注' : '开始专注'} · ${a(task.title)}">${icon('play')}</button>`}
     </div>`;
   }
 
@@ -518,6 +519,7 @@
 
   function taskTimeLabel(start, date) {
     if (!start) return '未定时';
+    if (!/^\d{2}:\d{2}$/.test(start)) return '未定时';
     if (date && date !== M.todayISO()) return `${start} 开始`;
     const now = new Date();
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
@@ -566,7 +568,7 @@
     const name = String(M.state.data.me.name || '').trim();
     const hello = name ? `${greeting()}，${h(name)}` : greeting();
     const title = !stats.total
-      ? '今天，<em>还是一片空白</em>。'
+      ? `${hello}。<em>今天想做点什么？</em>`
       : stats.open === 0
         ? '今天的事，<em>都做完了</em>。'
         : `${hello}。<em>按照自己的节奏来</em>。`;
@@ -575,18 +577,21 @@
       <button class="btn primary seal-trigger ${sealed ? 'is-done' : ''}" data-action="seal-day" data-date="${iso}" aria-label="${sealed ? '已封存' : '封存今天'}" ${!M.hasContent(day) ? 'disabled' : ''}>
         ${icon('archive')}<span>${sealed ? '已封存' : '封存今天'}</span>
       </button>`;
+    const pendingFocus = next?.focusSession;
+    const remaining = pendingFocus && Number.isFinite(pendingFocus.remainingMs) && Number.isFinite(pendingFocus.totalMs)
+      ? M.clamp(pendingFocus.paused || !Number.isFinite(pendingFocus.startedAt) ? pendingFocus.remainingMs : pendingFocus.totalMs - (Date.now() - pendingFocus.startedAt), 0, pendingFocus.totalMs) : null;
     const nextPanel = next
       ? `<section class="now-panel">
           <div class="now-copy">
             <div class="kicker now-kicker"><span class="live-dot"></span>YOUR MOMENT · 此刻</div>
             <h2 class="now-title">${h(next.title)}</h2>
             <div class="now-meta">
-              <span class="domain-static" style="--d:${M.domain(next.domain).color};--dn:${M.domain(next.domain).night}"><i></i>${M.domain(next.domain).name}</span>
-              <span>${M.minutesLabel(next.duration)}</span>
+              <span class="domain-static" style="--d:${M.domain(next.domain).color};--dn:${M.domain(next.domain).night}"><i></i>${h(M.domain(next.domain).name)}</span>
+              <span>${remaining === null ? M.minutesLabel(next.duration) : remaining ? `还剩 ${formatTimer(remaining)}` : '本轮计时结束'}</span>
               <span>${taskTimeLabel(next.start, iso)}</span>
             </div>
             <div class="now-actions">
-              <button class="btn primary" data-action="start-focus" data-id="${next.id}" data-date="${iso}">${icon('play')}开始专注</button>
+              <button class="btn primary" data-action="start-focus" data-id="${next.id}" data-date="${iso}">${icon('play')}${remaining === null ? '开始专注' : remaining ? '继续专注' : '查看计时'}</button>
               <button class="btn ghost" data-action="toggle-task" data-id="${next.id}" data-date="${iso}">${icon('check')}标记完成</button>
               <a class="text-link" href="#/plan/${iso}">调整计划 ${icon('arrowRight')}</a>
             </div>
@@ -809,7 +814,7 @@
       <span class="poster-check">${task.done ? icon('check') : ''}</span>
       <div class="poster-task-body">
         <span class="poster-task-title">${h(task.title)}</span>
-        <span class="poster-task-meta">${h(d.name)}${task.duration ? ` · ${M.minutesLabel(task.duration)}` : ''}${task.start ? ` · ${task.start}` : ''}</span>
+        <span class="poster-task-meta">${h(d.name)}${task.duration ? ` · ${M.minutesLabel(task.duration)}` : ''}${task.start ? ` · ${h(task.start)}` : ''}</span>
         ${task.notes ? `<span class="poster-task-note">${h(task.notes)}</span>` : ''}
       </div>
     </div>`;
@@ -1018,11 +1023,11 @@
     const domainCompletion = `<article class="review-visual-card is-wide"><div class="review-visual-heading"><div><h3>各领域完成情况</h3><p>每个领域已完成 / 已记录的安排</p></div><span>按项数统计</span></div>
       ${domainCompletionRows.length ? `<div class="review-chart-rows">${domainCompletionRows.slice(0, 6).join('')}</div>${domainCompletionRows.length > 6 ? `<details class="review-chart-help"><summary>查看其他 ${domainCompletionRows.length - 6} 个领域</summary><div class="review-chart-rows">${domainCompletionRows.slice(6).join('')}</div></details>` : ''}` : '<p class="review-chart-hint">有安排后显示各领域的完成情况。</p>'}
       <details class="review-chart-help"><summary>如何理解</summary><p>比例按每个领域已完成项数除以该领域总项数计算。每个领域的任务不同，记录较少时比例波动较大${current ? '，今天的安排仍在进行' : ''}。</p></details></article>`;
-    const focusedTasks = stats.days.flatMap(({ day }) => (day.tasks || []).filter((task) => task.focusSession));
+    const focusedTasks = stats.days.flatMap(({ day }) => (day.tasks || []).filter((task) => task.focusSession && Number.isFinite(task.focusSession.totalMs) && task.focusSession.totalMs > 0 && Number.isFinite(task.focusSession.remainingMs)));
     const focusedMinutes = Math.round(focusedTasks.reduce((sum, task) => {
       const session = task.focusSession;
-      const remaining = session.paused ? session.remainingMs : Math.max(0, session.totalMs - (Date.now() - session.startedAt));
-      return sum + Math.max(0, session.totalMs - remaining);
+      const remaining = session.paused || !Number.isFinite(session.startedAt) ? session.remainingMs : Math.max(0, session.totalMs - (Date.now() - session.startedAt));
+      return sum + M.clamp(session.totalMs - remaining, 0, session.totalMs);
     }, 0) / 60000);
     const focusChart = `<article class="review-visual-card"><div class="review-visual-heading"><div><h3>实际专注</h3><p>专注计时中累计的时间</p></div><span>${M.minutesLabel(focusedMinutes)}</span></div><p class="review-chart-hint">${focusedTasks.length ? `来自 ${focusedTasks.length} 项有计时记录的安排，包含已完成和未完成。` : '开始专注后，这里会显示实际计时时长。'}</p></article>`;
     const observations = `<section class="review-analysis" aria-labelledby="review-analysis-title">
@@ -1048,7 +1053,7 @@
     const insightItems = [];
     if (analysis.pastOpen.length) {
       const names = analysis.topPending.map((id) => M.domain(id).name).join('、');
-      insightItems.push({ title: `先处理 ${analysis.pastOpen.length} 项过去的未完成安排`, text: `涉及较多的是${names}（${analysis.topPending.length > 1 ? "各 " : ""}${analysis.pendingMax} 项）。点开上方明细，决定继续、调整或放弃；仅凭状态不能判断原因。` });
+      insightItems.push({ title: `有 ${analysis.pastOpen.length} 项安排还留在过去的日子里`, text: `涉及较多的是${names}（${analysis.topPending.length > 1 ? "各 " : ""}${analysis.pendingMax} 项）。可以从明细里挑一件还想继续的，其他的先放一放。` });
     }
     if (stats.doneMinutes > 0 && analysis.completedDurationCount >= 3 && analysis.maxMinutes / stats.doneMinutes >= 0.5) {
       const names = analysis.topDomains.map((id) => M.domain(id).name).join('、');
@@ -1072,6 +1077,7 @@
     const aiContextFull = [
       `回顾周期：${periodName}（统计至 ${today}，未来不计）`,
       `完成 ${stats.done}/${stats.total} 项；已完成安排预计时长 ${M.minutesLabel(stats.doneMinutes)}；有内容的日子 ${stats.daysRecorded} 天。`,
+      focusedTasks.length ? `实际专注计时共 ${focusedMinutes} 分钟，来自 ${focusedTasks.length} 项安排，含未完成项。不要与预计时长相加。` : '没有专注计时记录，不代表没有投入时间。',
       `领域预计时长：${domainItems.map(([id, v]) => `${M.domain(id).name} ${M.minutesLabel(v.done)}`).join('；') || '无'}`,
       canCompareDates ? `同期比较：本期 ${dateRange(range.start, current ? comparisonEnd : range.end)} 完成 ${comparisonStats.done}/${comparisonStats.total}；上期 ${dateRange(previousRange.start, previousEnd)} 完成 ${previous.done}/${previous.total}。` : '没有可用的完整周期比较。',
       `周期分析方法：${evidence.description} 有任务记录 ${evidence.taskDays}/${evidence.elapsedDays} 天；已完成但没有正数时长 ${evidence.missingDoneDurations} 项。`,
@@ -1093,16 +1099,18 @@
     const analysisPanel = `<section class="review-panel" aria-labelledby="review-insight-title"><div class="section-head"><h2 id="review-insight-title">为你主动回顾</h2><span class="section-note">统计与记录一起分析</span></div>
       <div class="review-auto" data-auto-review data-review-type="${a(type)}" data-review-start="${a(range.start)}" data-auto-eligible="${autoEligible && !demo}">
         <div class="review-auto-heading"><strong>${labels[type]}回顾 · 个人观察</strong>${aiUsable ? '<button type="button" class="text-btn" data-auto-toggle>暂停自动分析</button>' : ''}</div>
-        ${hint(demo ? '示例模式只预览界面，不会把记录发送给任何 AI。' : aiReady ? `进入回顾后会自动将所选周期的参考记录发给 ${aiName}，可能产生费用；同一周期自动更新至少间隔 5 分钟。结果只保留在当前页面会话中。` : '先填入你自己的 API Key，启用后会结合所选周期的记录主动回顾。', '关于自动分析')}
+        ${hint(demo ? '示例模式只预览界面，不会把记录发送给任何 AI。' : aiReady ? `进入回顾后会自动将所选周期的参考记录发给 ${aiName}，可能产生费用；同一周期自动更新至少间隔 5 分钟。结果只保留在当前页面会话中。` : '在设置中连接回顾伙伴后，就可以结合这段时间的记录主动回顾。', '关于自动分析')}
         <div class="review-auto-output ai-prose" data-auto-output aria-live="polite">${demo ? '示例模式不会发起 AI 请求。' : !aiReady ? '还没有连接 AI。配置后，这里会自动出现一段个人观察。' : autoEligible ? '正在准备分析…' : '有记录后，我会在这里主动帮你回顾。'}</div>
-        <div class="review-auto-actions">${aiUsable ? '<button type="button" class="text-btn" data-auto-refresh>重新分析</button><button type="button" class="text-btn" data-auto-preview>查看参考记录</button><span data-auto-status></span>' : `<button type="button" class="text-btn" data-auto-preview>查看参考记录</button>${!aiReady && !demo ? '<button type="button" class="text-btn" data-action="open-settings">去设置 AI</button>' : ''}`}</div>
+        <div class="review-auto-actions">${aiUsable ? '<button type="button" class="text-btn" data-auto-refresh>重新分析</button><button type="button" class="text-btn" data-auto-preview>查看参考记录</button><span data-auto-status></span>' : `<button type="button" class="text-btn" data-auto-preview>查看参考记录</button>${!aiReady && !demo ? '<button type="button" class="text-btn" data-action="open-settings" data-section="connection">连接回顾伙伴</button>' : ''}`}</div>
       </div>
       <details class="review-local-insights"><summary>查看统计观察</summary><div class="review-insight-list">${insights}</div></details>
-      <details class="review-ai"><summary>和我聊聊这段时间</summary>
+      <details class="review-ai" open><summary>和我聊聊这段时间</summary>
         ${hint(demo ? '示例模式不会发送对话；退出示例后，就能用你自己的 AI 聊这段时间。' : aiReady ? `想聊聊最近的节奏、卡住的事情，或者下一步怎么安排？我会结合你选择的记录陪你一起梳理。发送后，记录和对话会交给 ${aiName} 处理，可能产生费用。` : '先填入你自己的 API Key，就能和回顾伙伴聊聊最近的节奏、卡住的事情，或者下一步怎么安排。', '关于对话')}
         <details class="review-ai-context"><summary>查看这次对话会参考的记录</summary><p>你可以先编辑记录；对话暂时只保留在当前页面。</p><textarea data-ai-context aria-label="对话参考的记录">${h(aiContext)}</textarea><button type="button" class="text-btn review-context-refresh" data-ai-refresh>恢复最新记录</button></details>
         <div class="review-conversation" data-ai-thread aria-live="polite"><div class="review-message is-assistant"><span>回顾伙伴</span><div class="review-message-body ai-prose"><p>我在。你想先聊聊什么？也可以直接让我帮你看看这段时间。</p></div></div></div>
+        ${partnerQuestions(type)}
         <div class="review-chat-compose"><textarea data-ai-question rows="2" maxlength="2000" aria-label="想聊的话" placeholder="例如：最近哪些安排值得调整？"></textarea><button class="btn primary small" type="button" data-ai-generate ${demo ? 'disabled' : ''}>发送</button></div>
+        <button class="text-btn" type="button" data-ai-stop hidden>停止回答</button>
         <div class="review-ai-status" data-ai-result role="status" aria-live="polite"></div>
         <details class="review-ai-context"><summary>对话设置</summary><div class="review-model-row"><span>当前模型</span><strong>${h(aiLabel)}</strong><button type="button" class="text-btn" data-action="open-settings">${aiReady ? '更改' : '去设置'}</button></div><input type="hidden" data-ai-model value="${a(ai ? ai.model : '')}"></details>
       </details></section>`;
@@ -1182,8 +1190,9 @@
       <div data-mobile-group="review" data-mobile-default="overview">
       ${mobileSectionNav([['overview', '数据'], ['partner', '伙伴'], ['reflection', '写回顾']])}
       <div data-mobile-panel="overview">${future ? '<p class="review-explanation">这是未来的周期。等日子到来后，记录会逐渐汇集在这里。</p>' : hint(`统计依据各日期目前保存的安排与完成状态，未记录的活动不会计入。跨日延续的安排按各日期分别计数。时长来自安排时填写的预计时长。${current ? '比较时排除尚在进行的今天，并使用相同天数。' : ''}`, '统计口径')}
-      ${metrics}</div><div data-mobile-panel="partner">${analysisPanel}</div>
-      <div data-mobile-panel="overview">${periodDetails}${observations}${trend}${traces}${goals}</div>
+      ${metrics}
+      ${future ? '' : `<div class="review-glance"><div><strong>${h(insightItems[0].title)}</strong><p>${h(insightItems[0].text)}</p></div><button class="text-btn" data-mobile-section="partner">一起看看 ${icon('arrowRight')}</button></div>`}</div><div data-mobile-panel="partner">${analysisPanel}</div>
+      <div data-mobile-panel="overview">${periodDetails}${trend}<details class="review-fold"><summary>完成情况、专注与领域分布</summary>${observations}${goals}</details>${traces ? `<details class="review-fold"><summary>回看这段时间写下的内容</summary>${traces}</details>` : ''}</div>
       <div data-mobile-panel="reflection">${form}${oldNote}</div><div data-mobile-panel="overview">${taskList}</div></div>`;
     return shell(content, route);
   };
@@ -1278,7 +1287,7 @@
         ? '云端记录与本机原有存档分开保存；离线时保留本机副本。'
       : storage.mode === 'server'
         ? '每次修改都会写入 data/archive.json，并在 archive/ 生成按天的 Markdown。'
-        : '当前没有连接到本地服务。数据保存在浏览器里；双击“启动 MORROW.bat”即可启用文件存档。';
+        : M.cloud?.useRemoteReview?.() ? '记录仅保存在这个浏览器。需要换设备时，在连接里登录同一账号。' : '当前没有连接到本地服务。数据保存在浏览器里；双击“启动 MORROW.bat”即可启用文件存档。';
     const themes = [
       ['paper', '晨光纸本', '暖白 · 墨黑 · 钢笔墨水'],
       ['night', '午夜墨色', '深色 · 暖光 · 夜间护眼'],
@@ -1286,6 +1295,15 @@
     ];
     const cloud = M.cloud && M.cloud.state;
     const recoveryCount = M.cloud ? M.cloud.recoveries().length : 0;
+    const originals = [];
+    if (!demo && storage.mode !== 'cloud') {
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (/^morrow\.damaged\.v1\.\d{13}$/.test(key)) originals.push(key);
+        }
+      } catch { /* storage unavailable */ }
+    }
     const cloudSection = demo ? '' : `<section class="settings-section cloud-settings">
       <div class="settings-head"><h3>多设备同步${hint('使用同一账号，在电脑、手机和平板查看记录。此浏览器会保留离线副本。')}</h3></div>
       ${!cloud || cloud.phase === 'signed_out' ? `<label class="field wide"><span>邮箱</span><input type="email" data-cloud-email autocomplete="username" placeholder="输入邮箱"></label>
@@ -1304,8 +1322,8 @@
     const body = `<div class="settings-sections" data-mobile-group="settings" data-mobile-default="connection">
       ${mobileSectionNav([['connection', '连接'], ['preferences', '偏好'], ['domains', '领域'], ['storage', '存档']])}
       <div data-mobile-panel="connection">
-      ${aiSettingsSection()}
-      ${cloudSection}</div>
+      ${cloudSection}
+      ${aiSettingsSection()}</div>
       <div data-mobile-panel="preferences">
       <section class="settings-section">
         <div class="settings-head"><h3>称呼</h3><p>只用于页面上的问候，可以不填。</p></div>
@@ -1379,6 +1397,7 @@
 
       </div><div data-mobile-panel="storage"><section class="settings-section data-section">
         <div class="settings-head"><h3>数据与存档</h3><p>${modeNote}</p></div>
+        ${originals.map(key => `<button class="btn ghost small" data-action="download-original" data-copy="${a(key)}">下载异常存档原文 · ${new Date(Number(key.split('.').pop())).toLocaleString('zh-CN')}</button>`).join('')}
         <div class="storage-status ${demo ? 'demo' : storage.mode}">
           <span class="status-dot"></span>
           <div><strong>${modeLabel}</strong><span>${demo ? '?demo=1 · 刷新即回到你自己的手帐' : storage.mode === 'server' ? `data/archive.json${storage.lastSaved ? ` · ${new Date(storage.lastSaved).toLocaleString('zh-CN')}` : ''}` : storage.mode === 'cloud' ? '云端同步 · 本地保留离线副本' : 'localStorage · 每日自动保存'}</span></div>
@@ -1488,11 +1507,11 @@
       <main class="focus-main">
         <div class="kicker focus-kicker"><span class="live-dot"></span>FOCUS · 只做这一件</div>
         <h1 class="focus-title">${h(f.task.title)}</h1>
-        <div class="focus-meta"><span class="domain-static" style="--d:${d.color};--dn:${d.night}"><i></i>${h(d.name)}</span><span>${M.minutesLabel(f.task.duration)}</span>${f.task.start ? `<span>${taskTimeLabel(f.task.start, f.date)}</span>` : ''}</div>
+        <div class="focus-meta"><span class="domain-static" style="--d:${d.color};--dn:${d.night}"><i></i>${h(d.name)}</span><span>计划 ${M.minutesLabel(f.task.duration)} · 计时 ${M.minutesLabel(Math.round(f.totalMs / 60000))}</span>${f.task.start ? `<span>${taskTimeLabel(f.task.start, f.date)}</span>` : ''}</div>
         <div class="focus-timer" id="focus-time">${formatTimer(f.remainingMs)}</div>
         <div class="focus-progress"><i id="focus-progress" style="width:${pct}%"></i></div>
         <div class="focus-controls">
-          <button class="focus-btn" data-action="focus-pause">${icon(f.paused ? 'play' : 'pause')}<span>${f.paused ? '继续' : '暂停'}</span></button>
+          <button class="focus-btn" data-action="focus-pause">${icon(f.paused ? 'play' : 'pause')}<span>${!f.remainingMs ? '再专注 5 分钟' : f.paused ? '继续' : '暂停'}</span></button>
           <button class="focus-btn primary" data-action="focus-finish">${icon('check')}<span>完成</span></button>
           <button class="focus-btn" data-action="focus-plus">${icon('plus')}<span>加 5 分钟</span></button>
         </div>
@@ -1509,5 +1528,18 @@
     return `<details class="inline-hint"><summary aria-label="${a(label)}" title="${a(label)}">?</summary><div class="inline-hint-body">${typeof text === 'string' ? h(text) : text}</div></details>`;
   }
 
-  views._helpers = { icon, shell, pageHead, dateLockup, taskRow, timelineSection, domainSection, saveInfo, dateStepper, sealStamp, executionRow, spectrum, countLockup, mobileSectionNav, hint };
+  function partnerQuestions(type) {
+    const primary = {
+      day: ['今天就聊一件事', '从这一天的记录里，帮我找一件值得记住的小事。'],
+      week: ['这周的节奏', '这一周哪两天最不一样？用具体记录说说，别猜原因。'],
+      month: ['哪些变化值得留意', '哪些变化在不同周都出现过？也说说哪些还看不准。'],
+      year: ['回看这一年', '按记录帮我找出一两个转折点，带上月份和依据。'],
+      history: ['反复出现的心愿', '过去的回顾里，有哪些事我不止一次提起？能举出日期吗？'],
+      range: ['对照前一段', '和前一段等长时间相比，哪些变化有足够记录支持？']
+    };
+    const options = [primary[type], ['先听我说', '我现在只想聊聊，不用急着给建议。请从我写下的话里，问我一个你想了解的问题。'], ['找一个小起点', '结合我的安排，帮我找一件十分钟内就能开始的小事。']];
+    return `<div class="partner-prompts">${options.map(([label, prompt]) => `<button type="button" data-partner-prompt="${a(prompt)}">${h(label)}</button>`).join('')}</div>`;
+  }
+
+  views._helpers = { partnerQuestions, icon, shell, pageHead, dateLockup, taskRow, timelineSection, domainSection, saveInfo, dateStepper, sealStamp, executionRow, spectrum, countLockup, mobileSectionNav, hint };
 })();
