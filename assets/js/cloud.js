@@ -96,13 +96,20 @@
     return refreshPromise;
   }
   async function authRequest(path, options = {}) {
+    const owner = accountId();
     const token = await refresh();
+    if (!owner || accountId() !== owner) throw new Error('账号已改变，请重新打开。');
     try {
-      return await request(path, { ...options, headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` } });
+      const result = await request(path, { ...options, headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` } });
+      if (accountId() !== owner) throw new Error('账号已改变，已停止处理。');
+      return result;
     } catch (error) {
-      if (!error || error.status !== 401) throw error;
+      if (!error || error.status !== 401 || accountId() !== owner) throw error;
       const renewed = await refresh(true);
-      return request(path, { ...options, headers: { ...(options.headers || {}), Authorization: `Bearer ${renewed}` } });
+      if (accountId() !== owner) throw new Error('账号已改变，请重新打开。');
+      const result = await request(path, { ...options, headers: { ...(options.headers || {}), Authorization: `Bearer ${renewed}` } });
+      if (accountId() !== owner) throw new Error('账号已改变，已停止处理。');
+      return result;
     }
   }
   // Finance account calls talk to the morrow_finance_* RPCs. They must keep the
@@ -312,7 +319,8 @@
     syncPromise = (async () => {
       for (let iteration = 0; iteration < 8; iteration += 1) {
         const cached = readCache();
-        if (!cached || !cached.pending) { setStatus('synced'); return { pending: false }; }
+        if (!cached) { setStatus('error', '未找到本机同步副本，请先备份。'); return {pending:true}; }
+        if (!cached.pending) { if (!['offline','remote_changed'].includes(state.status)) setStatus('synced'); return { pending: false }; }
         if (cached.writer && cached.writer !== tab) { setStatus('conflict', '另一个页面有未同步的修改，已停止自动覆盖。'); return { pending: true, conflict: true }; }
         let rows;
         try {
@@ -344,9 +352,11 @@
     if (state.phase !== 'active' || state.status === 'conflict' || syncPromise) return false;
     const before = readCache();
     if (!before || before.pending) return false;
+    const owner = accountId();
     let remote;
     try { remote = await remoteRead(); }
-    catch (err) { setStatus(err.offline ? 'offline' : 'error', err.message); return false; }
+    catch (err) { if (owner === accountId()) setStatus(err.offline ? 'offline' : 'error', err.message); return false; }
+    if (owner !== accountId() || state.phase !== 'active') return false;
     const current = readCache();
     if (!current || current.pending || current.revision !== before.revision) return false;
     if (!remote) { setStatus('conflict', '云端记录已发生变化；本机副本未删除，请先导出备份。'); return false; }
@@ -367,15 +377,20 @@
       }
     }, 30000);
   }
-  function mergeDocuments(base, local, remote) {
+  function mergeDocuments(base, local, remote, choices = new Map()) {
     const conflicts = [];
+    const entries = [];
     const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
     function merge(b, l, r, path) {
       if (equivalent(l, r)) return l;
       if (equivalent(b, l)) return r;
       if (equivalent(b, r)) return l;
       if (path === 'updatedAt' && typeof l === 'string' && typeof r === 'string') return l > r ? l : r;
-      if (/^finance\.entries\.[^.]+$/.test(path) && plain(l) && plain(r) && Boolean(l.deletedAt) !== Boolean(r.deletedAt)) {
+      // Amount, currency, date and account must travel as a whole.
+      if (/^finance\.entries\.[^.]+$/.test(path)) {
+        if (choices.get(path) === 'remote') return r;
+        if (choices.get(path) === 'local') return l;
+        entries.push({path, local:l, remote:r});
         conflicts.push(path);
         return l;
       }
@@ -391,18 +406,33 @@
       conflicts.push(path || '记录');
       return l;
     }
-    return { data: merge(base, local, remote, ''), conflicts };
+    return { data: merge(base, local, remote, ''), conflicts, entries };
   }
-  async function prepareMerge(localData) {
+  async function prepareMerge(localData, resolution) {
     if (state.phase !== 'active' || state.status !== 'conflict' || !validData(localData)) throw new Error('当前没有可合并的同步冲突。');
     const cached = readCache();
     if (!cached || !validData(cached.base)) throw new Error('缺少共同的历史版本，无法安全自动合并。请先导出当前记录。');
+    const local = JSON.parse(JSON.stringify(localData));
+    const owner = accountId();
     const remote = await remoteRead();
     if (!remote) throw new Error('云端记录不存在，请先导出当前记录。');
-    const local = JSON.parse(JSON.stringify(localData));
-    const result = mergeDocuments(cached.base, local, remote.data);
+    if (owner !== accountId() || state.status !== 'conflict' || !equivalent(local,JSON.parse(JSON.stringify(localData))) ||
+        (resolution && (resolution.owner !== owner || remote.revision !== resolution.revision || !equivalent(resolution.local,local)))) {
+      throw new Error('记录已更新。请重新点击合并，核对最新版本。');
+    }
+    const result = mergeDocuments(cached.base, local, remote.data, resolution?.choices);
     if (result.conflicts.length) {
-      return { conflicts: result.conflicts.slice(0, 8), total: result.conflicts.length };
+      return { conflicts: result.conflicts.slice(0, 8), total: result.conflicts.length, entries: result.entries, owner, revision:remote.revision, local };
+    }
+    if (M.financeMergeWarning) {
+      const warning = M.financeMergeWarning(result.data.finance,local.finance,remote.data.finance);
+      if (warning) throw new Error(warning);
+    }
+    if (resolution) {
+      const stamp = Date.now().toString(36) + '.' + Math.random().toString(36).slice(2);
+      for (const [side,data] of [['local',local],['remote',remote.data]]) {
+        if (!writeJSON(RECOVERY_PREFIX+owner+'.saved.'+stamp+'.'+side,{data,createdAt:new Date().toISOString()})) throw new Error('合并前副本保存失败，已停止合并。');
+      }
     }
     const recovery = recoveryKey();
     if (!recovery || !writeJSON(recovery, { data: local, mergedData: result.data, createdAt: new Date().toISOString() })) throw new Error('无法保存合并前的本机副本，请先导出。');

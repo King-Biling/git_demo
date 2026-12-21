@@ -712,3 +712,39 @@ html { scroll-padding-block:10px 96px }
   .view.is-entering *,.modal,.toast,.focus-screen { animation:none!important; transition:none!important }
   html { scroll-behavior:auto }
 }
+
+/* Short, actionable observations stay close to the evidence. */
+.partner-peek:not([hidden]),.partner-follow,.partner-intention {
+  display:block; width:100%; margin:14px 0; padding:16px 18px; background:var(--paper-2);
+  border:1px solid var(--line); color:var(--ink); font-size:15px; line-height:1.7; text-align:left;
+  overflow-wrap:anywhere;
+}
+.partner-peek:not([hidden]) { cursor:pointer; border-inline-start:3px solid var(--red) }
+.partner-peek strong,.partner-peek b,.partner-follow strong { color:var(--red-deep); font-size:13px; font-weight:600 }
+.partner-peek span { display:block; margin:6px 0; color:var(--ink) }
+.partner-follow p,.funds-round p { margin:4px 0 8px; font-size:14px; line-height:1.75; color:var(--ink-2) }
+.partner-intention summary { cursor:pointer }
+.partner-intention textarea { width:100%; min-height:80px; color:var(--ink); background:var(--paper); border:1px solid var(--line); padding:10px; font-size:16px }
+.partner-intention span { display:block; font-size:13px; color:var(--red-deep) }
+.partner-intention label { display:grid; gap:6px; margin:12px 0 }
+.review-ai [hidden],.partner-peek[hidden],[data-finance-more][hidden] { display:none!important }
+.review-auto-actions .text-btn,.partner-follow button,.review-ai .text-btn { min-height:44px }
+.finance-transfer label.round-opt { display:flex; align-items:center; gap:10px; flex:1 1 100%; min-height:44px; cursor:pointer; color:var(--ink); font-size:14px }
+.finance-transfer .round-opt input { width:20px; height:20px; min-height:20px; flex:none; accent-color:var(--red) }
+.funds-round article,.funds-round > p { padding:8px 18px; overflow-wrap:anywhere }
+.funds-round article + article { border-top:1px solid var(--line) }
+.funds-round article strong { font-size:15px; font-weight:600 }
+.merge-choices fieldset { min-width:0; margin:16px 0; padding:8px; border:1px solid var(--line) }
+.merge-choices label { display:flex; gap:12px; align-items:center; padding:10px 4px; min-height:48px; cursor:pointer; overflow-wrap:anywhere; font-size:14px }
+.merge-choices input { width:20px; height:20px; min-height:20px; flex:none }
+.merge-choices label:has(:checked) { background:var(--paper-2); color:var(--red-deep) }
+.archive-month-choice { display:flex; align-items:center; gap:8px; font-size:14px }
+.archive-month-choice select { padding:6px 10px; min-height:44px; border:1px solid var(--line); background:var(--paper-2); color:var(--ink); font-size:16px }
+@media (max-width:700px) {
+  .masthead-tools:has(.archive-month-choice) { display:grid; grid-template-columns:minmax(0,1fr) }
+  .archive-month-choice { justify-content:space-between }
+  .view .archive-filters .filter-chip { min-height:42px }
+  .view .finance-row { overflow-wrap:anywhere }
+  .view .partner-prompts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .review-glance:has(+ .partner-peek:not([hidden])),.partner-peek:not([hidden]) + .review-glance { display:none }
+}

@@ -145,14 +145,14 @@ select:focus,input:focus{border-color:var(--line-strong)}
   // Replaced by the build with this build's stamp. Bound to a home-screen icon
   // the URL never changes, so a cached older copy has to notice a newer build
   // and move itself onto a fresh URL instead of asking the user to do it.
-  var BUILD = 'c790acc17a0a';
+  var BUILD = 'c38875004311';
   (function refreshWhenStale() {
     if (!window.fetch || BUILD.indexOf('__') === 0) return;
     var check = fetch('quick-version.txt?t=' + Date.now(), { cache: 'no-store' })
       .then(function (response) { return response.ok ? response.text() : ''; })
       .then(function (text) {
         var stamp = String(text || '').trim();
-        if (!stamp || stamp === BUILD) return;
+        if (!/^[a-f0-9]{12}$/.test(stamp) || stamp === BUILD || state?.draft || document.querySelector('#gate input:focus')) return;
         var params = new URLSearchParams(location.search);
         if (params.get('v') === stamp) return;
         params.set('v', stamp);
@@ -187,7 +187,9 @@ select:focus,input:focus{border-color:var(--line-strong)}
     options = options || {};
     var headers = { apikey: KEY, 'Content-Type': 'application/json' };
     if (options.token) headers.Authorization = 'Bearer ' + options.token;
-    return fetch(BASE + path, { method: options.method || 'GET', headers: headers, body: options.body, cache: 'no-store' })
+    var controller = new AbortController();
+    var timeout = setTimeout(function () { controller.abort(); }, 15000);
+    return fetch(BASE + path, { method: options.method || 'GET', headers: headers, body: options.body, cache: 'no-store', signal:controller.signal })
       .then(function (res) {
         return res.text().then(function (text) {
           var body = null;
@@ -199,15 +201,22 @@ select:focus,input:focus{border-color:var(--line-strong)}
           }
           return body;
         });
-      });
+      }).finally(function () { clearTimeout(timeout); });
   }
   function renew(session) {
     return request('/auth/v1/token?grant_type=refresh_token', {
       method: 'POST', body: JSON.stringify({ refresh_token: session.refresh_token })
-    }).then(function (payload) { state.session = saveSession(payload); return state.session.access_token; });
+    }).then(function (payload) {
+      var latest = readSession();
+      if (!latest || latest.user.id !== session.user.id || payload.user.id !== session.user.id) throw new Error('账号已变化，请重新打开记账页。');
+      state.session = latest.refresh_token !== session.refresh_token ? latest : saveSession(payload);
+      return state.session.access_token;
+    });
   }
   function token() {
-    var session = state.session;
+    var session = readSession();
+    if (!session || !state.session || session.user.id !== state.session.user.id) return Promise.reject(new Error('账号已变化，请重新打开记账页。'));
+    state.session = session;
     if (!session) return Promise.reject(new Error('请先登录。'));
     if (Number(session.expires_at) > Date.now() / 1000 + 60) return Promise.resolve(session.access_token);
     return renew(session);
@@ -227,6 +236,10 @@ select:focus,input:focus{border-color:var(--line-strong)}
     return authed('/rest/v1/morrow_sync_documents?select=data,revision&user_id=eq.' + encodeURIComponent(state.session.user.id) + '&limit=1')
       .then(function (rows) {
         var row = Array.isArray(rows) && rows[0];
+        if (!Array.isArray(rows) || rows.length > 1 || (rows.length && (!row || !Number.isSafeInteger(Number(row.revision)) || Number(row.revision)<1 || !row.data?.days || typeof row.data.days !== 'object' || Array.isArray(row.data.days)))) throw new Error('云端记录暂时无法识别，请稍后重试。');
+        if (!row) throw new Error('请先在完整手帐里建立或连接云端记录，再来记账。');
+        var ledger = row.data.finance;
+        if ([ledger,ledger?.entries].some(function (value) {return value!=null && (typeof value !== 'object' || Array.isArray(value));})) throw new Error('账本格式异常，请先在完整手帐中备份。');
         state.doc = row && row.data ? row.data : null;
         state.revision = row && Number.isSafeInteger(Number(row.revision)) ? Number(row.revision) : 0;
         return state;
@@ -579,7 +592,7 @@ select:focus,input:focus{border-color:var(--line-strong)}
     return loadDocument().then(function () {
       repaintLists();
       paint();
-    }).catch(function () { /* keep whatever is on screen */ });
+    }).catch(function () { setStatus('余额暂未刷新，已显示的金额可能不是最新的。', 'bad'); });
   }
 
   // A save is written to this device first, then uploaded. Closing the page the
@@ -589,29 +602,49 @@ select:focus,input:focus{border-color:var(--line-strong)}
     var id = state.session && state.session.user ? state.session.user.id : '';
     return id ? 'morrow.quick.pending.v1.' + id : '';
   }
+  // Legacy pending lists remain readable. Each new entry owns one key, so
+  // closing another tab or finishing a previous upload cannot erase it.
   function readQueue() {
-    try {
-      var raw = localStorage.getItem(queueKey());
-      var list = raw ? JSON.parse(raw) : [];
-      return Array.isArray(list) ? list.filter(function (item) { return item && typeof item.id === 'string'; }) : [];
-    } catch (e) { return []; }
-  }
-  function writeQueue(list) {
-    try { localStorage.setItem(queueKey(), JSON.stringify(list.slice(0, 100))); } catch (e) { /* storage full */ }
+    var key = queueKey();
+    if (!key) return [];
+    var raw = localStorage.getItem(key);
+    var list = raw === null ? [] : JSON.parse(raw);
+    if (!Array.isArray(list)) throw new Error('待上传列表格式异常');
+    for (var i=0;i<localStorage.length;i++) {
+      var name = localStorage.key(i);
+      if (!name || !name.startsWith(key + '.item.')) continue;
+      var value = localStorage.getItem(name);
+      if (value === null) continue;
+      var entry = JSON.parse(value);
+      if (key + '.item.' + entry.id !== name) throw new Error('待上传记录编号异常');
+      list.push(entry);
+    }
+    if (list.some(function (entry) { return !entry || typeof entry.id !== 'string' || !entry.id || !Number.isSafeInteger(entry.cents) || entry.cents<=0; })) throw new Error('待上传记录异常');
+    return list;
   }
   function queueEntry(entry) {
-    var list = readQueue();
-    list.push(entry);
-    writeQueue(list);
+    var key = queueKey() + '.item.' + entry.id;
+    var saved = readSession();
+    if (!saved || saved.user.id !== state.session.user.id || localStorage.getItem(key) !== null) throw new Error();
+    var value = JSON.stringify(entry);
+    localStorage.setItem(key,value);
+    if (localStorage.getItem(key) !== value) throw new Error();
   }
   function dequeue(id) {
-    writeQueue(readQueue().filter(function (item) { return item.id !== id; }));
+    var key = queueKey(), raw = localStorage.getItem(key);
+    if (raw !== null) {
+      var old = JSON.parse(raw);
+      var kept = old.filter(function (item) {return item.id !== id;});
+      if (kept.length !== old.length) localStorage.setItem(key,JSON.stringify(kept));
+    }
+    localStorage.removeItem(key + '.item.' + id);
   }
   function pendingNode() { return root.querySelector('#pending'); }
   function paintPending() {
     var node = pendingNode();
     if (!node) return;
-    var count = readQueue().length;
+    try { var count = readQueue().length; }
+    catch { node.hidden = false; node.textContent = '无法读取待上传记录，已保留原文。请勿清除浏览器数据。'; return; }
     node.hidden = count === 0;
     node.textContent = count ? '还有 ' + count + ' 笔在这台手机上等待上传，联网后会自动补上。' : '';
   }
@@ -628,6 +661,16 @@ select:focus,input:focus{border-color:var(--line-strong)}
     attempt = attempt || 0;
     return loadDocument().then(function () {
       var doc = state.doc || {};
+      var found = doc.finance?.entries?.[entry.id];
+      if (found) {
+        if (!Object.keys(entry).every(function (k) {return entry[k] === found[k];})) throw new Error('同一笔记录已有变化，请核对。');
+        dequeue(entry.id);
+        return true;
+      }
+      if (entry.account === 'savings') {
+        var book = doc.finance?.accounts?.[entry.currency];
+        if (!(book?.buckets?.some(function (jar) {return jar.id === entry.savingsId;}) || (!book?.buckets && entry.savingsId === 's_default' && typeof book?.savings === 'number'))) throw new Error('储蓄账户已变化，请核对。');
+      }
       appendEntry(doc, entry);
       return authed('/rest/v1/rpc/morrow_save_document', {
         method: 'POST',
@@ -643,7 +686,8 @@ select:focus,input:focus{border-color:var(--line-strong)}
   function flush() {
     if (flushing) return flushing;
     if (!state.session || !queueKey()) return Promise.resolve(false);
-    var list = readQueue();
+    var list;
+    try { list = readQueue(); } catch { paintPending(); return Promise.resolve(false); }
     if (!list.length) { paintPending(); return Promise.resolve(true); }
     flushing = list.reduce(function (chain, entry) {
       return chain.then(function (ok) {
@@ -654,6 +698,7 @@ select:focus,input:focus{border-color:var(--line-strong)}
     }, Promise.resolve(true)).then(function (ok) {
       flushing = null;
       paintPending();
+      if (ok && readQueue().length) return flush();
       return ok;
     }, function () {
       flushing = null;
@@ -699,7 +744,8 @@ select:focus,input:focus{border-color:var(--line-strong)}
     };
     if (savingsId) entry.savingsId = savingsId;
     // Safe point: from here on the entry survives even if the page is closed.
-    queueEntry(entry);
+    try { queueEntry(entry); }
+    catch { setStatus('未能确认保存，已保留输入。请检查账号和浏览器空间，核对流水后再试。', 'bad'); return; }
     input.value = '';
     root.querySelector('#note').value = '';
     state.draft.amount = '';
@@ -733,6 +779,9 @@ select:focus,input:focus{border-color:var(--line-strong)}
     });
   }
 
+  window.addEventListener('online', function () {
+    if (state.session && state.doc) flush().then(function (ok) {if (ok) refresh();});
+  });
   document.addEventListener('visibilitychange', function () {
     if (document.hidden || !state.session || !state.doc) return;
     flush().then(function () { return refresh(); });

@@ -3,6 +3,38 @@
   const M = window.M;
   if (!M.cloud) return;
   let busy = false;
+  const mergePlans = new WeakMap();
+  function compareEntries(panel, plan) {
+    const summary = entry => {
+      if (!entry || entry.deletedAt) return '已删除';
+      const label = entry.type === 'transfer' ? `转账 ${entry.from || ''} → ${entry.to || ''}` :
+        (entry.type==='expense'?'支出':'收入') + ' · ' + (entry.account==='savings' ? '储蓄 '+(entry.savingsId||'') : '日常');
+      return [entry.date,entry.time,label,entry.currency,(entry.cents/100).toFixed(2),entry.category,entry.note].filter(Boolean).join(' · ');
+    };
+    panel.querySelector('[data-merge-choices]')?.remove();
+    const box=document.createElement('div');
+    box.dataset.mergeChoices='';
+    box.className='merge-choices';
+    mergePlans.set(box,plan);
+    for(const [i,pair] of plan.entries.entries()) {
+      const group=document.createElement('fieldset');
+      const title=document.createElement('legend');
+      title.textContent=`第 ${i+1} 笔 · 选择要保留的版本`;
+      group.append(title);
+      for(const side of ['local','remote']) {
+        const label=document.createElement('label'), radio=document.createElement('input');
+        radio.type='radio'; radio.name='merge-'+i; radio.value=side;
+        label.append(radio,(side==='local'?'本机 · ':'云端 · ')+summary(pair[side]));
+        group.append(label);
+      }
+      box.append(group);
+    }
+    const apply=document.createElement('button');
+    apply.className='btn primary'; apply.type='button'; apply.dataset.cloudAction='resolve';
+    apply.textContent='保留双方副本并合并所选版本';
+    box.append(apply); panel.append(box);
+    box.scrollIntoView({block:'nearest'});
+  }
   async function ensureCurrentSaved() {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const result = await M.saveNow();
@@ -53,10 +85,27 @@
       } else if (action === 'enable-ai') {
         await M.cloud.configureMobileAI();
         if (message) message.textContent = '已把本机 AI 配置同步到云端；其他设备登录同一账号后即可使用回顾伙伴。';
-      } else if (action === 'merge') {
+      } else if (action === 'merge' || action === 'resolve') {
+        if (action === 'merge') panel.querySelector('[data-merge-choices]')?.remove();
+        const box = action === 'resolve' && button.closest('[data-merge-choices]');
+        const plan = box && mergePlans.get(box);
+        if (action === 'resolve') {
+          if (!plan) throw new Error('请重新点击合并。');
+          plan.choices = new Map();
+          plan.entries.forEach((item,i)=>{
+            const choice = box.querySelector(`input[name="merge-${i}"]:checked`);
+            if (!choice) throw new Error(`请先选择第 ${i+1} 笔要保留的版本。`);
+            plan.choices.set(item.path,choice.value);
+          });
+        }
         await ensureCurrentSaved();
-        const result = await M.cloud.prepareMerge(M.state.data);
+        const result = await M.cloud.prepareMerge(M.state.data, plan || undefined);
         if (result.conflicts.length) {
+          if (result.entries?.length === result.total && result.total) {
+            if (message) message.textContent = `有 ${result.total} 笔流水在两边都改过。请逐笔核对，合并前会保留两份副本。`;
+            compareEntries(panel,result);
+            return;
+          }
           if (message) message.textContent = `有 ${result.total} 处修改需要人工核对，两个版本都已保留。请先导出当前记录。`;
           return;
         }
@@ -98,6 +147,10 @@
         }
       }
     } catch (error) {
+      if (action === 'resolve' && panel) {
+        if (error.message?.includes('记录已更新')) panel.querySelector('[data-merge-choices]')?.remove();
+        panel.querySelector('[data-cloud-message]')?.scrollIntoView?.({block:'nearest'});
+      }
       const currentMessage = document.querySelector('[data-cloud-message]') || message;
       if (currentMessage) currentMessage.textContent = error.message || '暂时无法连接，请稍后重试。';
     } finally { busy = false; button.disabled = false; }

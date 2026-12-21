@@ -46,25 +46,27 @@
     const focusMs = stats.days.flatMap(({ day }) => day.tasks || []).reduce((sum, task) => {
       const session = task.focusSession;
       if (!session || !Number.isFinite(session.totalMs) || !Number.isFinite(session.remainingMs)) return sum;
-      const remaining = session.paused ? session.remainingMs : Math.max(0, session.totalMs - (Date.now() - session.startedAt));
-      return sum + Math.max(0, session.totalMs - remaining);
+      const remaining = session.paused || !Number.isFinite(session.startedAt) ? session.remainingMs : Math.max(0, session.totalMs - (Date.now() - session.startedAt));
+      return sum + M.clamp(session.totalMs - remaining, 0, Math.max(0,session.totalMs));
     }, 0);
     const domains = Object.entries(stats.byDomain).filter(([, value]) => value.count).sort((x, y) => y[1].done - x[1].done);
     const max = Math.max(1, ...domains.map(([, value]) => value.done));
     const chart = domains.map(([id, value]) => `<div class="custom-domain-row"><span>${h(M.domain(id).name)}</span><i><b style="width:${Math.min(100, value.done / max * 100)}%"></b></i><strong>${M.minutesLabel(value.done)}</strong></div>`).join('');
     const taskRows = stats.days.flatMap(({ date, day }) => (day.tasks || []).map((task) => ({ date, task })));
-    const taskText = taskRows.slice(-150).map(({ date, task }) => `${date} | ${task.done ? '已完成' : '未完成'} | ${M.domain(task.domain).name} | 预计 ${Number(task.duration) || 0} 分钟 | ${task.title || '未命名安排'}`);
-    const notes = stats.days.filter(({ day }) => typeof day.note === 'string' && day.note.trim()).slice(-30).map(({ date, day }) => `${date} 日小结：${day.note}`);
-    const dailyReviews = Object.entries(data.reviews?.day || {}).filter(([date]) => date >= range.start && date <= range.end && date <= today).sort(([x], [y]) => x.localeCompare(y)).slice(-30).map(([date, item]) => `${date} 日回顾：${reflectionText(item)}`).filter((line) => !line.endsWith('：'));
+    const taskText = taskRows.map(({ date, task }) => `${date} | ${task.done ? '已完成' : '未完成'} | ${M.domain(task.domain).name} | 预计 ${Number(task.duration) || 0} 分钟 | ${task.title || '未命名安排'}`);
+    const notes = stats.days.filter(({ day }) => typeof day.note === 'string' && day.note.trim()).map(({ date, day }) => `${date} 日小结：${day.note}`);
+    const dailyReviews = Object.entries(data.reviews?.day || {}).filter(([date]) => date >= range.start && date <= range.end && date <= today).sort(([x], [y]) => x.localeCompare(y)).map(([date, item]) => `${date} 日回顾：${reflectionText(item)}`).filter((line) => !line.endsWith('：'));
     const aiFull = [
       `回顾时间段：${range.start} 至 ${range.end}，未来日期不计入统计。`,
       `完成 ${stats.done}/${stats.total} 项；完成安排的预计时长 ${M.minutesLabel(stats.doneMinutes)}；有内容的日期 ${stats.daysRecorded} 天；计时器累计实际专注 ${M.minutesLabel(Math.round(focusMs / 60000))}。`,
       `单项完成预计时长中位数：${analysis.completedDurationMedian === null ? '无有效时长' : analysis.completedDurationMedian + ' 分钟'}，样本 ${analysis.completedDurationCount} 项。`,
       comparison,
       `领域预计时长：${domains.map(([id, value]) => `${M.domain(id).name} ${M.minutesLabel(value.done)}`).join('；') || '无'}。`,
-      '以下是选定时间段内的记录：', ...taskText,
-      ...(taskRows.length > 150 ? [`另有 ${taskRows.length - 150} 项未列入。`] : []),
-      ...notes, ...dailyReviews, reflectionText(record)
+      M.views._helpers.focusEvidence(stats),
+      reflectionText(record).slice(0,2400),
+      '以下是选定时间段内的记录：',
+      ...M.views._helpers.sampleLines(notes,20,180), ...M.views._helpers.sampleLines(dailyReviews,20,180),
+      ...M.views._helpers.sampleLines(taskText,100,95)
     ].filter(Boolean).join('\n');
     const context = aiFull.length > 23970 ? aiFull.slice(0, 23970) + '\n（内容过长，后续部分未列入。）' : aiFull;
     const ai = M.aiConfig?.current();
@@ -91,7 +93,7 @@
     const reflection = `<section class="review-reflection"><h2>写下这段时间</h2>${M.views._helpers.hint('内容会自动保存到这个日期范围。')}<div class="review-question-grid">${Object.entries(fields).map(([id, label]) => `<label class="review-question"><span>${h(label)}</span><textarea rows="4" data-review-field="${id}" data-review-period="range" data-review-date="${a(key)}" data-focus-key="review-range-${a(key)}-${id}">${h(record[id] || '')}</textarea></label>`).join('')}</div></section>`;
     return M.views._helpers.shell(`<div class="custom-review-page"><header class="finance-head"><div><p class="review-kicker">REVIEW · 自选时间段</p><h1>回顾这段时间</h1></div></header>${navigation(range.start, 'range')}${rangeForm(range.start, range.end)}
       <div data-mobile-group="review" data-mobile-default="overview">${M.views._helpers.mobileSectionNav([['overview', '数据'], ['partner', '伙伴'], ['reflection', '写回顾']])}
-      <div data-mobile-panel="overview">${metrics}${details}</div><div data-mobile-panel="partner">${partner}</div><div data-mobile-panel="reflection">${reflection}</div></div></div>`, route);
+      <div data-mobile-panel="overview">${metrics}${M.views._helpers.preview()}${details}</div><div data-mobile-panel="partner">${partner}</div><div data-mobile-panel="reflection">${reflection}</div></div></div>`, route);
   };
 
   M.views.reviewHistory = function (route) {
@@ -151,6 +153,7 @@
       `历史回顾范围：${start} 至 ${today}。只包含日常安排和回顾，不包含财务数据；未来日期未纳入。`,
       `完成安排 ${stats.done}/${stats.total} 项（今天仍在进行）；已完成安排预计时长 ${M.minutesLabel(stats.doneMinutes)}；${stats.daysRecorded} 个日期有日常记录；共 ${historicalRows.length} 条已写回顾。`,
       `完成安排的预计时长中位数：${evidence.completedDurationMedian === null ? '无有效时长' : evidence.completedDurationMedian + ' 分钟'}，样本 ${evidence.completedDurationCount} 项。未填写时长不视为零。`,
+      M.views._helpers.focusEvidence(stats),
       `按${byYear ? '年' : '月'}汇总（仅列有安排的阶段）：${timeline.map(([period, value]) => `${period} 完成 ${value.done}/${value.total} 项，${value.days} 天有安排，完成安排预计 ${M.minutesLabel(value.minutes)}`).join('；') || '暂无安排'}。`,
       `已完成安排预计时长按领域：${domainRows.map(([id, value]) => `${M.domain(id).name} ${M.minutesLabel(value.done)}`).join('；') || '暂无'}。`,
       `以下为跨整个历史时间均匀抽取的 ${sampledNotes.length}/${historicalRows.length} 条回顾，每条最多 300 字：`,
@@ -181,7 +184,7 @@
     const list = rows.map((item) => `<a class="history-review-row" href="${a(item.url)}"><div><strong>${h(item.type)}</strong><span>${h(item.displayDate)}</span></div><p>${h(item.text)}</p><span>查看</span></a>`).join('');
     return M.views._helpers.shell(`<div class="custom-review-page"><header class="finance-head"><div><p class="review-kicker">REVIEW · 历史回顾</p><h1>过去的回顾</h1></div></header>${navigation(route.anchor, 'history')}
       <div data-mobile-group="review" data-mobile-default="overview">${M.views._helpers.mobileSectionNav([['overview', '总览'], ['partner', '伙伴'], ['reflection', '已写回顾']])}
-      <div data-mobile-panel="overview">${overview}</div><div data-mobile-panel="partner">${partner}</div><div data-mobile-panel="reflection"><section class="review-panel"><div class="section-head"><h2>已写下的回顾</h2><span class="section-note">${rows.length} 条</span></div>${list || '<p class="review-empty">写下日小结或回顾后，会在这里汇集。</p>'}</section></div></div></div>`, route);
+      <div data-mobile-panel="overview">${M.views._helpers.preview()}${overview}</div><div data-mobile-panel="partner">${partner}</div><div data-mobile-panel="reflection"><section class="review-panel"><div class="section-head"><h2>已写下的回顾</h2><span class="section-note">${rows.length} 条</span></div>${list || '<p class="review-empty">写下日小结或回顾后，会在这里汇集。</p>'}</section></div></div></div>`, route);
   };
 
   document.addEventListener('submit', (event) => {

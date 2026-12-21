@@ -757,11 +757,14 @@
     const ui = M.state.ui;
     const all = M.archiveDays(data, { search: ui.archiveSearch, filter: ui.archiveFilter });
     const sealed = M.sealedCount(data);
+    const monthKey = ui.archiveMonth || '';
+    const months = [...new Set(all.map(day=>day.date.slice(0,7)))].sort().reverse();
     const totalMinutes = Object.values(data.days).reduce((sum, day) => sum + M.dayStats(day).doneMinutes, 0);
     const groups = [];
     const map = new Map();
     for (const day of all) {
       const key = day.date.slice(0, 7);
+      if (monthKey && key !== monthKey) continue;
       if (!map.has(key)) {
         const arr = [];
         map.set(key, arr);
@@ -779,29 +782,29 @@
         </section>`;
       })
       .join('');
-    const tools = `<label class="search-box">${icon('search')}<input data-bind="archive-search" data-focus-key="archive-search" value="${a(ui.archiveSearch)}" placeholder="搜索任务、笔记、日期…" aria-label="搜索日签"></label>`;
+    const tools = `<label class="archive-month-choice">月份<select data-archive-month><option value="">全部月份</option>${[...new Set([...(monthKey?[monthKey]:[]),...months])].map(m=>`<option value="${a(m)}" ${m===monthKey?'selected':''}>${h(m)}</option>`).join('')}</select></label><label class="search-box">${icon('search')}<input data-bind="archive-search" data-focus-key="archive-search" value="${a(ui.archiveSearch)}" placeholder="搜索任务、笔记、日期…" aria-label="搜索日签"></label>`;
     const content = `${pageHead({
       kicker: 'ARCHIVE · 日签墙',
       title: '日子，<em>有了形状</em>。',
-      sub: `${M.formatDateFull(M.todayISO())} · 已封存 ${sealed} 天，累计投入 ${M.minutesLabel(totalMinutes)}`,
+      sub: `${M.formatDateFull(M.todayISO())} · 已封存 ${sealed} 天，已完成安排预计 ${M.minutesLabel(totalMinutes)}`,
       date: null,
       tools
     })}
       <div class="archive-toolbar">
-        ${countLockup(sealed, 'DAYS SEALED', `${all.length} DAYS`)}
+        ${countLockup(sealed, 'DAYS SEALED', `${groups.reduce((n,g)=>n+g[1].length,0)} DAYS`)}
         <div class="archive-filters">
           <button class="filter-chip ${ui.archiveFilter === 'all' ? 'active' : ''}" data-action="filter-archive" data-filter="all">全部</button>
           ${M.DOMAINS.map((d) => `<button class="filter-chip ${ui.archiveFilter === d.id ? 'active' : ''}" data-action="filter-archive" data-filter="${d.id}" style="--d:${d.color};--dn:${d.night}"><i></i>${h(d.short)}</button>`).join('')}
         </div>
       </div>
       ${
-        all.length
+        groups.length
           ? `<div class="archive-body">${grid}</div>`
           : `<div class="archive-empty">
               <div class="empty-glyph">${icon('archive')}</div>
-              <h2>${ui.archiveSearch || ui.archiveFilter !== 'all' ? '没有找到这一张。' : '日签墙还空着。'}</h2>
-              <p>${ui.archiveSearch || ui.archiveFilter !== 'all' ? '换一个关键词，或者看看全部日签。' : '从今晚开始，写下明天。一天一天，墙就会满起来。'}</p>
-              ${ui.archiveSearch || ui.archiveFilter !== 'all' ? `<button class="btn ghost" data-action="clear-archive-filter">清除筛选</button>` : `<a class="btn primary" href="#/plan">${icon('pen')}去写今夜的计划</a>`}
+              <h2>${monthKey || ui.archiveSearch || ui.archiveFilter !== 'all' ? '没有找到这一张。' : '日签墙还空着。'}</h2>
+              <p>${monthKey || ui.archiveSearch || ui.archiveFilter !== 'all' ? '换一个关键词，或者看看全部日签。' : '从今晚开始，写下明天。一天一天，墙就会满起来。'}</p>
+              ${monthKey || ui.archiveSearch || ui.archiveFilter !== 'all' ? `<button class="btn ghost" data-action="clear-archive-filter">清除筛选</button>` : `<a class="btn primary" href="#/plan">${icon('pen')}去写今夜的计划</a>`}
             </div>`
       }
       ${all.length ? `<footer class="archive-foot">共 ${all.length} 张日签 · 数据存在你自己的电脑里</footer>` : ''}`;
@@ -1074,19 +1077,21 @@
       return text ? `${date} 日回顾：${text}` : '';
     }).filter(Boolean);
     const aiReflection = ['events', 'bright', 'learn', 'next'].filter((key) => typeof reflection[key] === 'string' && reflection[key].trim()).map((key) => `${{ events: '经历', bright: '收获', learn: '困难与需要', next: '下一步' }[key]}：${reflection[key]}`);
+    const follow = !future && typeof previousReflection.next === 'string' ? previousReflection.next.trim().slice(0,600) : '';
     const aiContextFull = [
       `回顾周期：${periodName}（统计至 ${today}，未来不计）`,
       `完成 ${stats.done}/${stats.total} 项；已完成安排预计时长 ${M.minutesLabel(stats.doneMinutes)}；有内容的日子 ${stats.daysRecorded} 天。`,
       focusedTasks.length ? `实际专注计时共 ${focusedMinutes} 分钟，来自 ${focusedTasks.length} 项安排，含未完成项。不要与预计时长相加。` : '没有专注计时记录，不代表没有投入时间。',
+      focusEvidence(stats),
+      ...aiReflection.map(line=>line.length>900 ? line.slice(0,900)+'…' : line),
+      ...(type==='week' && data.weeks[range.start]?.note && !future ? [`本周小结：${String(data.weeks[range.start].note).slice(0,800)}`] : []),
       `领域预计时长：${domainItems.map(([id, v]) => `${M.domain(id).name} ${M.minutesLabel(v.done)}`).join('；') || '无'}`,
       canCompareDates ? `同期比较：本期 ${dateRange(range.start, current ? comparisonEnd : range.end)} 完成 ${comparisonStats.done}/${comparisonStats.total}；上期 ${dateRange(previousRange.start, previousEnd)} 完成 ${previous.done}/${previous.total}。` : '没有可用的完整周期比较。',
       `周期分析方法：${evidence.description} 有任务记录 ${evidence.taskDays}/${evidence.elapsedDays} 天；已完成但没有正数时长 ${evidence.missingDoneDurations} 项。`,
       ...(type === 'day' ? [`当天主线 ${dayMain}；预计安排 ${M.minutesLabel(evidence.plannedMinutes)}；当前设置参考容量 ${M.minutesLabel(evidence.capacity)}；前七天有时长完成日 ${evidence.baselineDays} 天，其中缺时长 ${evidence.baselineMissingDurations} 项，中位数 ${evidence.baselineMedian === null ? '样本不足' : `${evidence.baselineMedian} 分钟`}。`] : evidence.buckets.map((bucket) => `${bucketLabel(bucket)}：${bucket.future ? '未来' : bucket.recordedDays ? `记录 ${bucket.recordedDays} 天，完成 ${bucket.done}/${bucket.total} 项，有时长完成日 ${bucket.timedDays} 天，${type === 'week' ? '完成预计时长' : '有时长完成日中位数'} ${bucket.value === null ? '不可计算' : `${bucket.value} 分钟`}，缺正数时长 ${bucket.missingDurations} 项` : '无记录'}`)),
-      '以下是本周期安排（已完成时长均为预计值）：', ...aiTasks.slice(-150),
-      ...(aiTasks.length > 150 ? [`另有 ${aiTasks.length - 150} 项未列入。`] : []),
-      ...aiNotes.slice(-30), ...(aiNotes.length > 30 ? [`另有 ${aiNotes.length - 30} 条日小结未列入。`] : []),
-      ...aiDailyReviews.slice(-30), ...(aiDailyReviews.length > 30 ? [`另有 ${aiDailyReviews.length - 30} 条日回顾未列入。`] : []),
-      ...(type === 'week' && data.weeks[range.start] && data.weeks[range.start].note ? [`本周小结：${data.weeks[range.start].note}`] : []), ...aiReflection
+      '本期文字摘录（长记录节选）：',
+      ...sampleLines(aiNotes, 18, 160), ...(type==='day' ? [] : sampleLines(aiDailyReviews, 18, 160)),
+      '以下是本周期安排（已完成时长均为预计值）：', ...sampleLines(aiTasks, 100, 95)
     ].join('\n');
     const aiContext = aiContextFull.length > 23970 ? `${aiContextFull.slice(0, 23970)}\n（内容过长，后续部分未列入。）` : aiContextFull;
     const autoEligible = !future && Boolean(stats.total || stats.daysRecorded || Object.values(reflection).some((value) => typeof value === 'string' && value.trim()));
@@ -1108,6 +1113,7 @@
         ${hint(demo ? '示例模式不会发送对话；退出示例后，就能用你自己的 AI 聊这段时间。' : aiReady ? `想聊聊最近的节奏、卡住的事情，或者下一步怎么安排？我会结合你选择的记录陪你一起梳理。发送后，记录和对话会交给 ${aiName} 处理，可能产生费用。` : '先填入你自己的 API Key，就能和回顾伙伴聊聊最近的节奏、卡住的事情，或者下一步怎么安排。', '关于对话')}
         <details class="review-ai-context"><summary>查看这次对话会参考的记录</summary><p>你可以先编辑记录；对话暂时只保留在当前页面。</p><textarea data-ai-context aria-label="对话参考的记录">${h(aiContext)}</textarea><button type="button" class="text-btn review-context-refresh" data-ai-refresh>恢复最新记录</button></details>
         <div class="review-conversation" data-ai-thread aria-live="polite"><div class="review-message is-assistant"><span>回顾伙伴</span><div class="review-message-body ai-prose"><p>我在。你想先聊聊什么？也可以直接让我帮你看看这段时间。</p></div></div></div>
+        ${follow ? `<div class="partner-follow"><strong>上次你想试试</strong><p>${h(follow)}</p><button type="button" class="text-btn" data-partner-prompt="${a(`我在 ${previousRange.start} 那一期写过「${follow}」。这次记录里有哪些线索？没写到的部分，先问问我。`)}">带上这句话聊聊 →</button></div>` : ''}
         ${partnerQuestions(type)}
         <div class="review-chat-compose"><textarea data-ai-question rows="2" maxlength="2000" aria-label="想聊的话" placeholder="例如：最近哪些安排值得调整？"></textarea><button class="btn primary small" type="button" data-ai-generate ${demo ? 'disabled' : ''}>发送</button></div>
         <button class="text-btn" type="button" data-ai-stop hidden>停止回答</button>
@@ -1190,7 +1196,7 @@
       <div data-mobile-group="review" data-mobile-default="overview">
       ${mobileSectionNav([['overview', '数据'], ['partner', '伙伴'], ['reflection', '写回顾']])}
       <div data-mobile-panel="overview">${future ? '<p class="review-explanation">这是未来的周期。等日子到来后，记录会逐渐汇集在这里。</p>' : hint(`统计依据各日期目前保存的安排与完成状态，未记录的活动不会计入。跨日延续的安排按各日期分别计数。时长来自安排时填写的预计时长。${current ? '比较时排除尚在进行的今天，并使用相同天数。' : ''}`, '统计口径')}
-      ${metrics}
+      ${metrics}${preview()}
       ${future ? '' : `<div class="review-glance"><div><strong>${h(insightItems[0].title)}</strong><p>${h(insightItems[0].text)}</p></div><button class="text-btn" data-mobile-section="partner">一起看看 ${icon('arrowRight')}</button></div>`}</div><div data-mobile-panel="partner">${analysisPanel}</div>
       <div data-mobile-panel="overview">${periodDetails}${trend}<details class="review-fold"><summary>完成情况、专注与领域分布</summary>${observations}${goals}</details>${traces ? `<details class="review-fold"><summary>回看这段时间写下的内容</summary>${traces}</details>` : ''}</div>
       <div data-mobile-panel="reflection">${form}${oldNote}</div><div data-mobile-panel="overview">${taskList}</div></div>`;
@@ -1528,6 +1534,35 @@
     return `<details class="inline-hint"><summary aria-label="${a(label)}" title="${a(label)}">?</summary><div class="inline-hint-body">${typeof text === 'string' ? h(text) : text}</div></details>`;
   }
 
+  // Sample across the full period and reserve space for personal reflections.
+  function sampleLines(values, limit, width) {
+    const n = Math.min(values.length, limit);
+    const result = Array.from({length:n}, (_,i) => {
+      const line = values[Math.round(i*(values.length-1)/Math.max(1,n-1))];
+      return line.length > width ? line.slice(0,width)+'…' : line;
+    });
+    if (n < values.length) result.unshift(`按时间均匀抽取 ${n}/${values.length} 条，不能据此推断频次。`);
+    return result;
+  }
+  function focusEvidence(stats) {
+    const byDay = [];
+    for (const {day,date} of stats.days) {
+      const timed = (day.tasks || []).filter(t => t.focusSession && Number.isFinite(t.focusSession.totalMs) && t.focusSession.totalMs > 0 && Number.isFinite(t.focusSession.remainingMs));
+      if (!timed.length) continue;
+      let elapsed = 0;
+      for (const {focusSession:f} of timed) elapsed += M.clamp(f.paused || !Number.isFinite(f.startedAt) ? f.totalMs-f.remainingMs : Date.now()-f.startedAt,0,f.totalMs);
+      byDay.push({date,elapsed,n:timed.length});
+    }
+    const counts = byDay.map(row=>row.elapsed).sort((a,b)=>a-b);
+    const n = counts.length;
+    if (!n) return '没有专注计时记录，无法判断实际投入。';
+    const median = (counts[Math.floor((n-1)/2)]+counts[Math.floor(n/2)])/2;
+    const peak = byDay.find(row=>row.elapsed===counts[n-1]);
+    return `有计时的 ${n} 天，合计 ${Math.round(byDay.reduce((s,row)=>s+row.elapsed,0)/60000)} 分钟，计时日中位数 ${Math.round(median/60000)} 分钟。${n>1 ? `最长记录在 ${peak.date}，${Math.round(peak.elapsed/60000)} 分钟（${peak.n} 项）。` : ''}不外推到未计时的日子。`;
+  }
+  function preview() {
+    return `<button class="partner-peek" type="button" data-mobile-section="partner" data-partner-peek hidden><strong>伙伴的观察</strong><span></span><b>接着聊 →</b></button>`;
+  }
   function partnerQuestions(type) {
     const primary = {
       day: ['今天就聊一件事', '从这一天的记录里，帮我找一件值得记住的小事。'],
@@ -1537,9 +1572,9 @@
       history: ['反复出现的心愿', '过去的回顾里，有哪些事我不止一次提起？能举出日期吗？'],
       range: ['对照前一段', '和前一段等长时间相比，哪些变化有足够记录支持？']
     };
-    const options = [primary[type], ['先听我说', '我现在只想聊聊，不用急着给建议。请从我写下的话里，问我一个你想了解的问题。'], ['找一个小起点', '结合我的安排，帮我找一件十分钟内就能开始的小事。']];
-    return `<div class="partner-prompts">${options.map(([label, prompt]) => `<button type="button" data-partner-prompt="${a(prompt)}">${h(label)}</button>`).join('')}</div>`;
+    const options = [primary[type], ['再看深一点', '接着刚才的观察，哪些具体记录支持它？还有什么别的解释？如果信息不够，请直接告诉我。'], ['先听我说', '我现在只想聊聊，不用急着给建议。请从我写下的话里，问我一个你想了解的问题。'], ['找一个小起点', '结合我的安排，帮我找一件十分钟内就能开始的小事。']];
+    return `<div class="partner-prompts">${options.map(([label, prompt]) => `<button type="button" data-partner-prompt="${a(prompt)}">${h(label)}</button>`).join('')}</div>${type === 'history' ? '' : `<details class="partner-intention"><summary>给下次回顾留一句话</summary><label>想试试什么？<textarea rows="2" maxlength="600" data-partner-intent placeholder="例如，下周挑两个晚上，给自己留半小时散步。"></textarea></label><button class="btn ghost small" type="button" data-partner-save>追加到本期「下一步」</button><span role="status" data-partner-saved></span></details>`}`;
   }
 
-  views._helpers = { partnerQuestions, icon, shell, pageHead, dateLockup, taskRow, timelineSection, domainSection, saveInfo, dateStepper, sealStamp, executionRow, spectrum, countLockup, mobileSectionNav, hint };
+  views._helpers = { partnerQuestions, sampleLines, focusEvidence, preview, icon, shell, pageHead, dateLockup, taskRow, timelineSection, domainSection, saveInfo, dateStepper, sealStamp, executionRow, spectrum, countLockup, mobileSectionNav, hint };
 })();

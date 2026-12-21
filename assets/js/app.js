@@ -1364,6 +1364,11 @@
   function onChange(event) {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
+    if (target.matches('[data-archive-month]') && S.route.name === 'archive') {
+      S.ui.archiveMonth = target.value;
+      render({scrollTop:false});
+      return;
+    }
     if (target.matches('input[data-plan-date]')) {
       const date = target.value;
       if (S.route.name === 'plan' && /^\d{4}-\d{2}-\d{2}$/.test(date) && M.isoLocal(M.parseISO(date)) === date) {
@@ -1961,6 +1966,7 @@
         render({ scrollTop: false });
         break;
       case 'clear-archive-filter':
+        S.ui.archiveMonth = '';
         S.ui.archiveFilter = 'all';
         S.ui.archiveSearch = '';
         render({ scrollTop: false });
@@ -2276,7 +2282,16 @@
 
   }
 
+  function resetPrivateFilters() {
+    S.ui.archiveSearch = '';
+    S.ui.archiveMonth = '';
+    S.ui.archiveFilter = 'all';
+    S.ui.selectedTodayTask = null;
+    mobileSections.delete('finance');
+    mobileSections.delete('review');
+  }
   M.enterCloud = function (data) {
+    if (M.storage.mode !== 'cloud') resetPrivateFilters();
     if (!data || !data.days) throw new Error('云端记录格式不正确，未修改本机数据。');
     S.data = M.normalize(data);
     M.storage.mode = 'cloud';
@@ -2287,6 +2302,7 @@
     render({ scrollTop: false });
   };
   M.leaveCloud = function (data, previousMode) {
+    resetPrivateFilters();
     if (!data || !data.days) throw new Error('本机记录不可用，请先导出备份。');
     S.data = M.normalize(data);
     M.storage.mode = previousMode === 'server' ? 'server' : 'local';

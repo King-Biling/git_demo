@@ -12,12 +12,12 @@
   // These are intents, not templates. They ask the partner to do the thinking:
   // find the one thing that actually stands out, say why, and admit the gaps.
   const questions = {
-    day: '先自己核对这一天的主线、完成情况、预计时长和记录，然后挑出最值得说的一件具体的事（带上数字或时间），说明你的判断依据和可能的原因；如果这一天记录太少，直接说明样本不足。最后给明天一个很小、很具体的行动。当天还没结束时，不要把未完成当成失败；不要将当前参考容量当成历史事实。',
-    week: '先自己对比这一周每天的完成情况、时长分布和领域分配，看看哪些天的节奏不同，或哪类事反复出现。没有足够依据时不要硬找异常。指出一到两个有数字支撑的现象，给出你的解释并说明是记录支持还是推测；再指认一处数据缺口。最后给下周一个很小的调整。区分缺记录和零；仅凭一周不要推断星期规律。',
-    month: '先自己看自然周的完成日中位数、样本数、领域结构和可比周期，描述这个月的节奏有什么变化，并找出支撑这个判断的具体数字。如果变化可能来自记录方式而不是行为本身，要说出来。不要把不完整周或少量样本解释为稳定趋势。最后给下个月一个具体动作。',
-    year: '先自己比较每个月的有时长完成日中位数、样本数和领域结构，找出真正持续的变化、反复出现的季节或阶段，并说明依据。记录不足时不要声称存在季节性或长期趋势。最后给出下一年一个可执行的方向，以及这个方向可能失败的原因。',
-    range: '先自己对比所选时间段与等长前段的完成情况、领域分配和记录密度，指出一个最有说服力的变化，说明依据并区分未记录与零。如果两段数据的可比性有问题，先说出来。最后给一个具体行动。不把相关性当作因果。',
-    history: '先自己检查历史阶段统计、领域分布和跨时间抽取的回顾，找出反复出现的主题和有证据支持的变化，引用具体时间和记录依据；指出摘要抽样可能遗漏的部分。然后给出一个可尝试的小行动，并说明它为什么可能有效。缺记录不代表零，不将相关性当因果，样本少时不要声称存在长期趋势。'
+    day: '读这一天的主线和小结。能从用户写下的事情开始，就别用完成率开场。看见一件真正花了心思的事，或一处值得留白的地方。今天还未结束时别给整天下结论。',
+    week: '比较这一周每天有记录的节奏，挑一处有依据的反差，看看安排、实际计时和文字有没有讲出不同的故事。一周不足以证明星期规律。',
+    month: '按自然周看计时、完成日中位数和样本量。用有代表性的两段说明变化，部分周和少量记录不足以推断趋势。',
+    year: '比较每个月的样本量、领域和文字。沿着一件用户在意的事讲出起点和近况，找不到连续证据就只谈有记录的片段。不要根据一年推断季节性。',
+    range: '只比较所选时间段和等长前段的可比日期，先核实两边覆盖情况。说出一个可靠差异或说明为什么暂时难以比较。',
+    history: '核对跨时间抽取的回顾和分阶段汇总。若一件事在不同日期出现，用两处真实日期和短原话说明它有什么变化，找不到依据就只谈一个片段。抽样不能用来推断频率。'
   };
 
   function current() {
@@ -39,10 +39,21 @@
     if (M.renderMarkdown) target.innerHTML = M.renderMarkdown(text);
     else target.textContent = String(text == null ? '' : text);
   }
+  M.latestObservation = function(input) {
+    const view = current(), entry = view && entries.get(view.key);
+    return !isDemo() && view && view.panel.dataset.autoEligible === 'true' && entry?.input === input && !entry.incomplete && !entry.error && !running ? entry.text || '' : '';
+  };
   function render() {
     const currentView = current();
     if (!currentView) return;
     const { panel, context, key } = currentView;
+    const peek = document.querySelector('[data-partner-peek]');
+    if (peek) {
+      const latest = M.latestObservation(context.value.trim());
+      const text = latest.replace(/[*#_`>]/g,'').trim();
+      peek.hidden = !text;
+      setText(peek,'span',text.length>112 ? text.slice(0,112)+'…' : text);
+    }
     if (isDemo()) {
       setOutput(panel, '示例模式不会发起 AI 请求。');
       setText(panel, '[data-auto-status]', '');
@@ -116,12 +127,12 @@
     const controller = new AbortController();
     const sent = { key, controller, input, at: Date.now() };
     running = sent;
-    entries.set(key, { ...(entry || {}), input, at: sent.at, error: '', aiMissing: false });
+    entries.set(key, { ...(entry?.input === input ? entry : {}), input, at: sent.at, error: '', aiMissing: false });
     trimEntries();
     render();
     const timeout = setTimeout(() => controller.abort(), 90000);
     try {
-      const payload = { model: ai?.model, input, question: `${questions[panel.dataset.reviewType]}像一个熟悉我近况的朋友，用两三句简短的话回答。先说一件有记录依据的具体事，再给一个可选的小尝试。若我写下了感受，先回应我的原话。不揣测情绪、不说教、不打分，也不要硬夸。样本不够就指出局限，不把未记录当作零。`, history: [] };
+      const payload = { model: ai?.model, input, question: `${questions[panel.dataset.reviewType]}像一个熟悉我近况的朋友，用两三句简短的话回答。说一件有记录依据的具体事。仅在合适时给一个小尝试，别把每段经历都变成待办。若我写下了感受，先回应我的原话。不揣测情绪、不说教、不打分，也不要硬夸。样本不够就指出局限，不把未记录当作零。`, history: [] };
       const response = M.cloud && M.cloud.useRemoteReview() ? await M.cloud.reviewRequest(payload, controller.signal) : await fetch('/api/review-ai', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
@@ -175,6 +186,8 @@
   document.addEventListener('input', (event) => {
     const target = event.target;
     if (target && typeof target.matches === 'function' && target.matches('[data-review-field], [data-review-day-note], [data-week-note], [data-ai-context]')) {
+      const peek = document.querySelector('[data-partner-peek]');
+      if (peek) peek.hidden = true;
       if (!paused) schedule(30000);
     }
   });

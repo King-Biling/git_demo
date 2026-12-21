@@ -49,6 +49,23 @@
   }
 
   document.addEventListener('click', async (event) => {
+    const save = event.target.closest?.('[data-partner-save]');
+    if (save) {
+      const box = save.closest('.partner-intention');
+      const input = box.querySelector('[data-partner-intent]');
+      const field = document.querySelector('[data-review-field="next"]');
+      const status = box.querySelector('[data-partner-saved]');
+      const text = input.value.trim();
+      if (!text || !field) { status.textContent = text ? '这里没有可写入的下一步。' : '先写下你想试试的事。'; return; }
+      const next = field.value ? field.value + '\n' + text : text;
+      if (field.maxLength > 0 && next.length > field.maxLength) { status.textContent = '文字太长，请精简后再试。'; return; }
+      if (field.value.trim().split('\n').includes(text)) { status.textContent = '这句话已在本期回顾里。'; return; }
+      field.value = next;
+      field.dispatchEvent(new Event('input', { bubbles:true }));
+      input.value = '';
+      status.textContent = '已追加到写回顾里的「下一步」。';
+      return;
+    }
     const prompt = event.target.closest?.('[data-partner-prompt]');
     if (prompt) {
       const field = prompt.closest('.review-ai, .finance-ai')?.querySelector('[data-ai-question], [data-finance-chat] [name="question"]');
@@ -65,7 +82,7 @@
     if (clear) {
       const panel = clear.closest('.review-ai');
       if (pending.has(panel) || preparing.has(panel)) return;
-      conversations.delete(panel);
+      conversations.set(panel, {key:null, turns:[]});
       panel.querySelector('[data-ai-thread]').replaceChildren();
       panel.querySelector('[data-ai-result]').textContent = '本次对话已清空，原来的回顾仍然保留。';
       clear.hidden = true;
@@ -117,6 +134,10 @@
     const key = JSON.stringify([scope, window.M.aiConfig?.current?.()?.provider, model]);
     const previous = conversations.get(panel);
     const history = previous?.key === key ? previous.turns.slice(-8) : [];
+    const observation = window.M.latestObservation?.(context);
+    if (!history.length && !previous && observation) {
+      history.push({role:'user',content:'请简要回顾这段记录。'}, {role:'assistant',content:observation.slice(0,2400)});
+    }
     button.disabled = true;
     field.disabled = true;
     status.textContent = '我正在想，稍等一下…';
